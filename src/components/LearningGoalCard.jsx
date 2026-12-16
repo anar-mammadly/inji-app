@@ -1,6 +1,15 @@
 import { useState } from 'react'
 import { format, parseISO } from 'date-fns'
-import { X, BookOpen, GraduationCap, Sparkles, Bell, CalendarDays } from 'lucide-react'
+import { X, BookOpen, GraduationCap, Sparkles, Bell, CalendarDays, Timer, MessageCircle, PenLine } from 'lucide-react'
+import Button from './ui/Button'
+import Modal from './ui/Modal'
+import Segmented from './ui/Segmented'
+import TimeInput24 from './TimeInput24'
+import ChatSheet from './coach/ChatSheet'
+import LearningLogModal from './coach/LearningLogModal'
+import { todayISO } from '../utils/day'
+import { learningMinutes, normalizeLearningTarget, weekStartISO } from '../../supabase/functions/_shared/discipline.js'
+import { inputClass, labelClass } from './ui/styles'
 import { useTranslation } from '../i18n/LanguageContext'
 import { requestNotificationPermission } from '../hooks/useReminders'
 import ProgressBar from './ui/ProgressBar'
@@ -21,8 +30,64 @@ const REMINDER_OPTIONS = [
   { minutes: 1440 },
 ]
 
-export default function LearningGoalCard({ goal, onUpdateProgress, onSetReminder, onDelete }) {
+function TargetModal({ open, onClose, goal, onSave }) {
   const { t } = useTranslation()
+  const target = normalizeLearningTarget(goal.target)
+  const [minutes, setMinutes] = useState(target ? String(target.minutes) : '10')
+  const [period, setPeriod] = useState(target?.period || 'day')
+  const [time, setTime] = useState(goal.reminderTime || '')
+
+  function save(e) {
+    e.preventDefault()
+    const m = parseInt(minutes, 10)
+    onSave({ target: m > 0 ? { minutes: m, period } : null, reminderTime: time || null })
+    onClose()
+  }
+
+  return (
+    <Modal open={open} onClose={onClose} title={t('learnTargetTitle')}>
+      <form onSubmit={save} className="flex flex-col gap-4">
+        <div className="grid grid-cols-[110px_1fr] gap-3 items-end">
+          <div>
+            <label className={labelClass} htmlFor="lt-min">{t('learnTargetMinutes')}</label>
+            <input id="lt-min" type="number" min="0" value={minutes} onChange={(e) => setMinutes(e.target.value)} className={`${inputClass} tabular-nums`} />
+          </div>
+          <Segmented
+            value={period}
+            onChange={setPeriod}
+            options={[
+              { value: 'day', label: t('perDay') },
+              { value: 'week', label: t('perWeek') },
+            ]}
+          />
+        </div>
+        <div>
+          <div className={labelClass}>{t('learnReminderTime')}</div>
+          <TimeInput24 size="sm" value={time} onChange={setTime} />
+        </div>
+        <p className="text-[12px] font-semibold text-textMuted">{t('learnTargetHint')}</p>
+        <div className="flex gap-2">
+          {target && (
+            <Button type="button" variant="secondary" onClick={() => { onSave({ target: null, reminderTime: null }); onClose() }}>
+              {t('remove')}
+            </Button>
+          )}
+          <Button type="submit" className="flex-1">{t('save')}</Button>
+        </div>
+      </form>
+    </Modal>
+  )
+}
+
+export default function LearningGoalCard({ goal, onUpdateProgress, onSetReminder, onDelete, journalEntries = [], onLog, onUpdateGoal, signedIn }) {
+  const { t } = useTranslation()
+  const [logOpen, setLogOpen] = useState(false)
+  const [targetOpen, setTargetOpen] = useState(false)
+  const [chatOpen, setChatOpen] = useState(false)
+  const today = todayISO()
+  const target = normalizeLearningTarget(goal.target)
+  const spent = target ? learningMinutes(journalEntries, goal.id, target.period === 'day' ? today : weekStartISO(today), today) : 0
+  const recent = journalEntries.filter((e) => e.goalId === goal.id).slice(-3).reverse()
   const [value, setValue] = useState(goal.currentProgress)
   const s = SUB_CATEGORY_STYLES[goal.subCategory] ?? SUB_CATEGORY_STYLES.skills
   const Icon = s.icon
@@ -93,6 +158,50 @@ export default function LearningGoalCard({ goal, onUpdateProgress, onSetReminder
           showLabel
         />
       </div>
+
+      {/* time on it: "10 min a day of English" */}
+      <div className="rounded-2xl border-2 border-border p-3 flex flex-col gap-2.5">
+        {target ? (
+          <>
+            <div className="flex items-center justify-between gap-2">
+              <button onClick={() => setTargetOpen(true)} className="flex items-center gap-1.5 text-[13px] font-extrabold text-textSecondary hover:text-textPrimary">
+                <Timer size={14} strokeWidth={2.6} style={{ color: s.color }} />
+                {t(target.period === 'day' ? 'learnDayProgress' : 'learnWeekProgress', { spent, total: target.minutes })}
+                {goal.reminderTime ? ` · ${goal.reminderTime}` : ''}
+              </button>
+              {spent >= target.minutes && <span className={`${chipClass} bg-accentSoft text-accentInk`}>✓</span>}
+            </div>
+            <ProgressBar value={Math.min(spent, target.minutes)} max={target.minutes} color={spent >= target.minutes ? '#58CC02' : s.color} height={8} />
+          </>
+        ) : (
+          <button onClick={() => setTargetOpen(true)} className="flex items-center gap-1.5 text-[13px] font-extrabold text-blueInk hover:underline self-start">
+            <Timer size={14} strokeWidth={2.6} /> {t('learnSetTarget')}
+          </button>
+        )}
+        <div className="flex gap-2">
+          <Button size="sm" className="flex-1" onClick={() => setLogOpen(true)}>
+            <PenLine size={14} strokeWidth={2.6} /> {t('learnedTodayButton')}
+          </Button>
+          <Button size="sm" variant="secondary" onClick={() => setChatOpen(true)} aria-label={t('coachTalk')}>
+            <MessageCircle size={14} strokeWidth={2.6} />
+          </Button>
+        </div>
+        {recent.length > 0 && (
+          <ul className="flex flex-col gap-1">
+            {recent.map((e) => (
+              <li key={e.id} className="text-[12px] text-textSecondary truncate">
+                <span className="font-extrabold tabular-nums">{e.date.slice(5).split('-').reverse().join('.')}</span>
+                {e.minutes ? ` · ${t('minutesShort', { n: e.minutes })}` : ''}
+                {e.text ? ` · ${e.text}` : ''}
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+
+      <LearningLogModal open={logOpen} onClose={() => setLogOpen(false)} goal={goal} onSave={(entry) => onLog(goal.id, entry)} />
+      {targetOpen && <TargetModal open onClose={() => setTargetOpen(false)} goal={goal} onSave={(patch) => onUpdateGoal(goal.id, patch)} />}
+      <ChatSheet open={chatOpen} onClose={() => setChatOpen(false)} thread={`learning:${goal.id}`} title={goal.title} signedIn={signedIn} starter={t('learnChatStarter')} />
 
       <div>
         <div className="flex items-center gap-1.5 text-[13px] font-bold text-textSecondary mb-2">

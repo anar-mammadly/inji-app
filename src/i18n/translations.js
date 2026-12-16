@@ -1,3 +1,5 @@
+import { coachTranslations } from './coachTranslations.js'
+
 export const translations = {
   en: {
     todayBeads: 'pearls today',
@@ -652,3 +654,7 @@ export const translations = {
     introStart: 'Başlayaq',
   },
 }
+
+// the discipline system's strings live in their own file
+Object.assign(translations.en, coachTranslations.en)
+Object.assign(translations.az, coachTranslations.az)

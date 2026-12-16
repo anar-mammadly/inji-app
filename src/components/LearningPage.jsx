@@ -22,11 +22,14 @@ function AddGoalForm({ onAdd, onCancel, initialSubCategory = 'books' }) {
   const [targetProgress, setTargetProgress] = useState(10)
   const [unit, setUnit] = useState('pages')
   const [targetDate, setTargetDate] = useState('')
+  const [timeMinutes, setTimeMinutes] = useState('')
+  const [timePeriod, setTimePeriod] = useState('day')
 
   function handleSubmit(e) {
     e.preventDefault()
     if (!title.trim()) return
-    onAdd({ title, subCategory, targetProgress, unit, targetDate: targetDate || null })
+    const m = parseInt(timeMinutes, 10)
+    onAdd({ title, subCategory, targetProgress, unit, targetDate: targetDate || null, target: m > 0 ? { minutes: m, period: timePeriod } : null })
   }
 
   return (
@@ -90,6 +93,29 @@ function AddGoalForm({ onAdd, onCancel, initialSubCategory = 'books' }) {
         </div>
       </div>
 
+      <div>
+        <label className={labelClass} htmlFor="goal-time-min">{t('learnTargetOptional')}</label>
+        <div className="grid grid-cols-[110px_1fr] gap-3">
+          <input
+            id="goal-time-min"
+            type="number"
+            min="0"
+            value={timeMinutes}
+            onChange={(e) => setTimeMinutes(e.target.value)}
+            placeholder="10"
+            className={`${inputClass} tabular-nums`}
+          />
+          <Segmented
+            value={timePeriod}
+            onChange={setTimePeriod}
+            options={[
+              { value: 'day', label: t('perDay') },
+              { value: 'week', label: t('perWeek') },
+            ]}
+          />
+        </div>
+      </div>
+
       <div className="flex gap-3">
         <Button type="submit" className="flex-1">
           {t('add')}
@@ -112,6 +138,9 @@ export default function LearningPage({
   onAddJournalEntry,
   onEditJournalEntry,
   onDeleteJournalEntry,
+  onUpdateGoal,
+  onLogLearning,
+  signedIn,
 }) {
   const { t } = useTranslation()
   const [isJournal, setIsJournal] = useState(false)
@@ -212,6 +241,10 @@ export default function LearningPage({
                   onUpdateProgress={(v) => onUpdateProgress(goal.id, v)}
                   onSetReminder={(minutes) => onSetReminder(goal.id, minutes)}
                   onDelete={() => onDeleteGoal(goal.id)}
+                  journalEntries={journalEntries}
+                  onLog={onLogLearning}
+                  onUpdateGoal={onUpdateGoal}
+                  signedIn={signedIn}
                 />
               ))}
             </div>

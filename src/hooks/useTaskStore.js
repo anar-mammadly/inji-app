@@ -70,6 +70,11 @@ export function useTaskStore(state, setState) {
     }))
   }
 
+  // due date, reminder, "critical", the AI's consequence text…
+  function updateTask(id, patch) {
+    setState((s) => ({ ...s, tasks: s.tasks.map((t) => (t.id === id ? { ...t, ...patch } : t)) }))
+  }
+
   function resetJar() {
     setState((s) => ({ ...s, beadCount: 0, todayBeadCategories: [] }))
   }
@@ -130,6 +135,7 @@ export function useTaskStore(state, setState) {
     deleteTask,
     clearDone,
     editTask,
+    updateTask,
     resetJar,
     resetStats,
     setDailyGoal,

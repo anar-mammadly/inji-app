@@ -1,6 +1,8 @@
 import { forwardRef, useEffect, useRef, useState } from 'react'
 import { useDraggable } from '@dnd-kit/core'
-import { Check, X, Pencil } from 'lucide-react'
+import { AlarmClock, Check, Lock, X, Pencil } from 'lucide-react'
+import { bakuClock, minutesToHm } from '../../supabase/functions/_shared/discipline.js'
+import { todayISO } from '../utils/day'
 import { useTranslation } from '../i18n/LanguageContext'
 import { CATEGORY_LABEL_KEYS, categoryStyles } from '../utils/categories'
 
@@ -16,7 +18,16 @@ function mergeRefs(refs) {
 
 // `overlay` renders the floating copy shown under the pointer while dragging
 // (see KanbanBoard's DragOverlay); the original stays in place as a ghost.
-const TaskCard = forwardRef(function TaskCard({ task, onStart, onBack, onComplete, onDelete, onEdit, overlay = false }, forwardedRef) {
+// "today 18:00", "Dec 20 09:30" — Baku time
+function dueLabel(t, dueAt) {
+  const c = bakuClock(new Date(dueAt))
+  const time = minutesToHm(c.minutes)
+  if (c.iso === todayISO()) return t('dueToday', { time })
+  const [, m, d] = c.iso.split('-')
+  return `${Number(d)}.${m} ${time}`
+}
+
+const TaskCard = forwardRef(function TaskCard({ task, onStart, onBack, onComplete, onDelete, onEdit, onDetails, overlay = false }, forwardedRef) {
   const { t } = useTranslation()
   const isDone = task.col === 'done'
   const cat = categoryStyles[task.category] ?? categoryStyles.personal
@@ -93,6 +104,18 @@ const TaskCard = forwardRef(function TaskCard({ task, onStart, onBack, onComplet
             <span className="px-2.5 py-0.5 rounded-full text-[11px] font-extrabold" style={{ background: cat.bg, color: cat.text }}>
               {t(CATEGORY_LABEL_KEYS[task.category])}
             </span>
+            {task.dueAt && !overlay && (
+              <button
+                onClick={() => onDetails?.(task)}
+                className={`inline-flex items-center gap-1 h-6 px-2 rounded-full text-[11px] font-extrabold tabular-nums ${
+                  !isDone && Date.parse(task.dueAt) < Date.now() ? 'bg-pomSoft text-coralInk' : 'bg-surfaceAlt text-textSecondary'
+                }`}
+              >
+                <AlarmClock size={12} strokeWidth={2.6} />
+                {dueLabel(t, task.dueAt)}
+                {task.critical && <Lock size={11} strokeWidth={2.8} />}
+              </button>
+            )}
             {task.col === 'todo' && (
               <button
                 onClick={() => onStart(task.id)}
@@ -118,6 +141,16 @@ const TaskCard = forwardRef(function TaskCard({ task, onStart, onBack, onComplet
         </div>
 
         <div className="flex items-center shrink-0 -mr-1 -mt-1">
+          {!isDone && !editing && onDetails && (
+            <button
+              onClick={() => onDetails(task)}
+              className="hit flex h-7 w-7 items-center justify-center rounded-lg text-textMuted transition-colors hover:bg-surfaceAlt hover:text-textSecondary"
+              aria-label={t('taskDetails')}
+              title={t('taskDetails')}
+            >
+              <AlarmClock size={14} strokeWidth={2.5} />
+            </button>
+          )}
           {!isDone && !editing && (
             <button
               onClick={() => {

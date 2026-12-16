@@ -7,6 +7,8 @@ import Card from './ui/Card'
 import Page from './ui/Page'
 import PageHeader from './ui/PageHeader'
 import Segmented from './ui/Segmented'
+import SchedulePicker from './coach/SchedulePicker'
+import TimeInput24 from './TimeInput24'
 import { inputClass, labelClass, chipClass } from './ui/styles'
 
 const PRESET_DAYS = [10, 30, 100]
@@ -16,12 +18,13 @@ export default function HabitsPage({
   habits,
   habitLog,
   onAddHabit,
-  onEditHabit,
   onDeleteHabit,
-  onToggleToday,
-  onToggleDay,
   onAddOption,
   onDeleteOption,
+  onUpdateHabit,
+  onLogHabit,
+  onUnlogHabit,
+  signedIn,
 }) {
   const { t } = useTranslation()
   const [adding, setAdding] = useState(false)
@@ -30,6 +33,9 @@ export default function HabitsPage({
   const [customDays, setCustomDays] = useState('')
   const [subOptions, setSubOptions] = useState([])
   const [newSubOption, setNewSubOption] = useState('')
+  const [schedule, setSchedule] = useState({ type: 'daily' })
+  const [reminderTime, setReminderTime] = useState('')
+  const [minutesGoal, setMinutesGoal] = useState('')
 
   function addSubOption() {
     const trimmed = newSubOption.trim()
@@ -48,12 +54,15 @@ export default function HabitsPage({
     if (!trimmed) return
     const days = customDays ? Math.max(1, parseInt(customDays, 10) || 30) : targetDays
     const color = HABIT_COLORS[habits.length % HABIT_COLORS.length]
-    onAddHabit(trimmed, { targetDays: days, color, subOptions })
+    onAddHabit(trimmed, { targetDays: days, color, subOptions, schedule, reminderTime: reminderTime || null, minutesGoal })
     setName('')
     setCustomDays('')
     setTargetDays(30)
     setSubOptions([])
     setNewSubOption('')
+    setSchedule({ type: 'daily' })
+    setReminderTime('')
+    setMinutesGoal('')
     setAdding(false)
   }
 
@@ -85,6 +94,30 @@ export default function HabitsPage({
               placeholder={t('habitNamePlaceholder')}
               className={inputClass}
             />
+          </div>
+
+          <div>
+            <div className={labelClass}>{t('scheduleLabel')}</div>
+            <SchedulePicker value={schedule} onChange={setSchedule} />
+          </div>
+
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <div className={labelClass}>{t('habitTime')}</div>
+              <TimeInput24 size="sm" value={reminderTime} onChange={setReminderTime} />
+            </div>
+            <div>
+              <label className={labelClass} htmlFor="habit-min-goal">{t('habitMinutesGoal')}</label>
+              <input
+                id="habit-min-goal"
+                type="number"
+                min="0"
+                value={minutesGoal}
+                onChange={(e) => setMinutesGoal(e.target.value)}
+                placeholder="60"
+                className={`${inputClass} !h-9 tabular-nums`}
+              />
+            </div>
           </div>
 
           <div>
@@ -180,12 +213,13 @@ export default function HabitsPage({
               key={habit.id}
               habit={habit}
               log={habitLog[habit.id] || {}}
-              onToggleToday={(note) => onToggleToday(habit.id, note)}
-              onToggleDay={(dateISO) => onToggleDay(habit.id, dateISO)}
               onDelete={() => onDeleteHabit(habit.id)}
-              onEdit={(name) => onEditHabit(habit.id, name)}
               onAddOption={(label) => onAddOption(habit.id, label)}
               onDeleteOption={(label) => onDeleteOption(habit.id, label)}
+              onUpdate={(patch) => onUpdateHabit(habit.id, patch)}
+              onLog={(dateISO, entry) => onLogHabit(habit.id, dateISO, entry)}
+              onUnlog={(dateISO) => onUnlogHabit(habit.id, dateISO)}
+              signedIn={signedIn}
             />
           ))}
         </div>

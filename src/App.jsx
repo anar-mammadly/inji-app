@@ -24,6 +24,8 @@ import { useLearningStore } from './hooks/useLearningStore'
 import { useCalendarStore } from './hooks/useCalendarStore'
 import { useNotesStore } from './hooks/useNotesStore'
 import { usePlanStore } from './hooks/usePlanStore'
+import { useDisciplineStore } from './hooks/useDisciplineStore'
+import { loadCoachMessages, markCoachMessagesSeen } from './lib/coachApi'
 import { canUseNotifications, useReminders } from './hooks/useReminders'
 import { useProfile } from './hooks/useProfile'
 import { useAuth } from './contexts/AuthContext'
@@ -36,6 +38,8 @@ import { useTranslation } from './i18n/LanguageContext'
 
 // Only the Board is needed to draw the first screen; every other page, the
 // sign-in dialogs and the companion load when they are first opened.
+const TodayPage = lazy(() => import('./components/TodayPage'))
+const TaskDetailsModal = lazy(() => import('./components/coach/TaskDetailsModal'))
 const StatsPage = lazy(() => import('./components/StatsPage'))
 const HabitsPage = lazy(() => import('./components/HabitsPage'))
 const LearningPage = lazy(() => import('./components/LearningPage'))
@@ -71,9 +75,25 @@ function PageLoading() {
   )
 }
 
+const PAGES = ['today', 'board', 'plan', 'habits', 'calendar', 'learning', 'notes', 'stats', 'profile']
+
+// a notification tap or the Home Screen icon opens a page through ?page=
+function initialPage() {
+  try {
+    const wanted = new URLSearchParams(window.location.search).get('page')
+    if (wanted && PAGES.includes(wanted)) {
+      window.history.replaceState(null, '', window.location.pathname)
+      return wanted
+    }
+  } catch {
+    // fall through
+  }
+  return 'today'
+}
+
 export default function App() {
   const { user, loading, signOut, passwordRecovery, linkError, clearLinkError } = useAuth()
-  const { t } = useTranslation()
+  const { t, lang } = useTranslation()
   // a failed email link (e.g. an expired reset link) opens the auth modal with the reason
   const [showAuth, setShowAuth] = useState(() => !!linkError)
 
@@ -97,6 +117,7 @@ export default function App() {
     deleteTask,
     clearDone,
     editTask,
+    updateTask,
     resetJar,
     resetStats,
     setDailyGoal,
@@ -113,10 +134,10 @@ export default function App() {
     habits,
     habitLog,
     addHabit,
-    editHabit,
     deleteHabit,
-    toggleHabitToday,
-    toggleHabitDay,
+    updateHabit,
+    logHabit,
+    unlogHabit,
     addHabitOption,
     deleteHabitOption,
   } = useHabitStore(state, setState)
@@ -127,6 +148,8 @@ export default function App() {
     addLearningGoal,
     updateProgress,
     deleteLearningGoal,
+    updateLearningGoal,
+    logLearning,
     setReminderInterval,
     markReminded,
     addJournalEntry,
@@ -153,6 +176,8 @@ export default function App() {
     updateGoalProgress,
     deleteGoal,
   } = usePlanStore(state, setState)
+
+  const { discipline, setDiscipline } = useDisciplineStore(state, setState)
 
   // one profile for the whole app: the sidebar and the profile page share it
   const account = useProfile(userId)
@@ -194,7 +219,50 @@ export default function App() {
   const cardRefs = useRef({})
   const [flyingBeads, setFlyingBeads] = useState([])
   const [breakingBeads, setBreakingBeads] = useState([])
-  const [page, setPage] = useState('board')
+  const [page, setPage] = useState(initialPage)
+  const [detailsTaskId, setDetailsTaskId] = useState(null)
+  const [coachLine, setCoachLine] = useState(null)
+  const [coachRefresh, setCoachRefresh] = useState(0)
+
+  // the service worker passes on pushes (so Sədəf can say them) and taps on
+  // a notification while inji is already open
+  useEffect(() => {
+    if (!('serviceWorker' in navigator)) return
+    const onMessage = (e) => {
+      if (e.data?.type === 'inji-push') {
+        setCoachLine({ id: Date.now(), text: e.data.body, mood: e.data.kind === 'nudge' ? 'dizzy' : 'cheer' })
+        setCoachRefresh((n) => n + 1)
+      } else if (e.data?.type === 'inji-open') {
+        const target = new URL(e.data.url).searchParams.get('page')
+        if (target) setPage(target)
+      }
+    }
+    navigator.serviceWorker.addEventListener('message', onMessage)
+    return () => navigator.serviceWorker.removeEventListener('message', onMessage)
+  }, [])
+
+  // on opening the app: the coach's latest unread word, if it is recent
+  useEffect(() => {
+    if (!user) return
+    let alive = true
+    loadCoachMessages(1)
+      .then(([latest]) => {
+        if (!alive || !latest || latest.seen_at) return
+        if (Date.now() - Date.parse(latest.created_at) > 6 * 3600_000) return
+        setCoachLine({ id: latest.id, text: latest.body, mood: latest.kind === 'nudge' ? 'dizzy' : 'cheer' })
+        markCoachMessagesSeen([latest.id]).catch(() => {})
+      })
+      .catch(() => {})
+    return () => {
+      alive = false
+    }
+  }, [user])
+
+  // the server writes the coach's messages in the app's language
+  useEffect(() => {
+    if (user && sync.status === 'synced' && discipline.lang !== lang) setDiscipline({ lang })
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [user, sync.status, lang, discipline.lang])
   const [activeBoardId, setActiveBoardId] = useState(boards[0]?.id)
 
   useEffect(() => {
@@ -205,7 +273,7 @@ export default function App() {
 
   // the profile page only exists for a signed-in user
   useEffect(() => {
-    if (!user && page === 'profile') setPage('board')
+    if (!user && page === 'profile') setPage('today')
   }, [user, page])
 
   if (loading) return null
@@ -218,13 +286,13 @@ export default function App() {
     if (sync.hasPending() && !window.confirm(t('signOutUnsynced'))) return
     sync.clearLocal()
     await signOut()
-    setPage('board')
+    setPage('today')
   }
 
   async function handleAccountDeleted() {
     sync.clearLocal()
     await signOut()
-    setPage('board')
+    setPage('today')
   }
 
   function handlePomodoroCancel() {
@@ -317,7 +385,21 @@ export default function App() {
       {/* on tablet/desktop the board fits the window; its panels scroll inside */}
       <main className={`flex-1 min-w-0 flex flex-col pb-tabbar md:pb-0 ${page === 'board' ? 'md:h-dvh md:overflow-hidden' : ''}`}>
         <Suspense fallback={<PageLoading />}>
-        {page === 'profile' && user ? (
+        {page === 'today' ? (
+          <TodayPage
+            state={state}
+            user={user}
+            discipline={discipline}
+            onChangeDiscipline={setDiscipline}
+            onCompleteTask={handleComplete}
+            onToggleTodo={toggleTodo}
+            onLogHabit={logHabit}
+            onUnlogHabit={unlogHabit}
+            onLogLearning={logLearning}
+            onNavigate={setPage}
+            refreshKey={coachRefresh}
+          />
+        ) : page === 'profile' && user ? (
           <ProfilePage userEmail={user.email} account={account} onSignOut={handleSignOut} onAccountDeleted={handleAccountDeleted} />
         ) : page === 'stats' ? (
           <StatsPage
@@ -333,12 +415,13 @@ export default function App() {
             habits={habits}
             habitLog={habitLog}
             onAddHabit={addHabit}
-            onEditHabit={editHabit}
             onDeleteHabit={deleteHabit}
-            onToggleToday={toggleHabitToday}
-            onToggleDay={toggleHabitDay}
             onAddOption={addHabitOption}
             onDeleteOption={deleteHabitOption}
+            onUpdateHabit={updateHabit}
+            onLogHabit={logHabit}
+            onUnlogHabit={unlogHabit}
+            signedIn={!!user}
           />
         ) : page === 'learning' ? (
           <LearningPage
@@ -351,6 +434,9 @@ export default function App() {
             onAddJournalEntry={addJournalEntry}
             onEditJournalEntry={editJournalEntry}
             onDeleteJournalEntry={deleteJournalEntry}
+            onUpdateGoal={updateLearningGoal}
+            onLogLearning={logLearning}
+            signedIn={!!user}
           />
         ) : page === 'calendar' ? (
           <CalendarPage
@@ -452,6 +538,7 @@ export default function App() {
                   onEdit={editTask}
                   onDropTask={handleDropTask}
                   onClearDone={() => clearDone(activeBoardId)}
+                  onDetails={(task) => setDetailsTaskId(task.id)}
                   cardRefs={cardRefs}
                 />
               </div>
@@ -525,9 +612,20 @@ export default function App() {
               timerEvent={timerEvent}
               beadCount={beadCount}
               dailyGoal={dailyGoal}
+              coachLine={coachLine}
             />
           )}
         </AnimatePresence>
+
+        {detailsTaskId && (
+          <TaskDetailsModal
+            open={!!tasks.find((x) => x.id === detailsTaskId)}
+            onClose={() => setDetailsTaskId(null)}
+            task={tasks.find((x) => x.id === detailsTaskId)}
+            onSave={(patch) => updateTask(detailsTaskId, patch)}
+            signedIn={!!user}
+          />
+        )}
 
         <AnimatePresence>
           {passwordRecovery && user ? (

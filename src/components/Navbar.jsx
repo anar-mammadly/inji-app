@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
 import {
+  Sunrise,
   SquareKanban,
   CalendarRange,
   Link2,
@@ -20,10 +21,11 @@ import { PearlIcon } from '../companion/CompanionCharacter'
 
 // every section gets its own candy color, Duolingo-style
 const NAV = [
+  { id: 'today', icon: Sunrise, key: 'navToday', color: '#FF4B4B' },
   { id: 'board', icon: SquareKanban, key: 'navBoard', color: '#58CC02' },
   { id: 'plan', icon: CalendarRange, key: 'navPlan', color: '#1CB0F6' },
   { id: 'habits', icon: Link2, key: 'navHabits', color: '#FF9600' },
-  { id: 'calendar', icon: CalendarDays, key: 'navCalendar', color: '#FF4B4B' },
+  { id: 'calendar', icon: CalendarDays, key: 'navCalendar', color: '#E0A800' },
   { id: 'learning', icon: BookOpen, key: 'navLearning', color: '#CE82FF' },
   { id: 'notes', icon: StickyNote, key: 'navNotes', color: '#FFC800' },
   { id: 'stats', icon: ChartColumn, key: 'navStats', color: '#1CB0F6' },

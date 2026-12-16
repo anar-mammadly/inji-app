@@ -20,7 +20,7 @@ const COLUMN_COLORS = {
   done: { text: '#2A6E00', bg: '#DFFAB8' },
 }
 
-export default function Column({ colId, tasks, onStart, onBack, onComplete, onAdd, onDelete, onEdit, onClearDone, cardRefs, className = '' }) {
+export default function Column({ colId, tasks, onStart, onBack, onComplete, onAdd, onDelete, onEdit, onClearDone, onDetails, cardRefs, className = '' }) {
   const { t } = useTranslation()
   const [adding, setAdding] = useState(false)
   const canAdd = colId === 'todo' || colId === 'inprog'
@@ -71,6 +71,7 @@ export default function Column({ colId, tasks, onStart, onBack, onComplete, onAd
             onComplete={onComplete}
             onDelete={onDelete}
             onEdit={onEdit}
+            onDetails={onDetails}
           />
         ))}
       </div>

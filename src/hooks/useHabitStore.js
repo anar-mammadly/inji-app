@@ -1,11 +1,12 @@
 import { generateId } from '../utils/id'
 import { todayISO } from '../utils/day'
+import { normalizeSchedule } from '../../supabase/functions/_shared/discipline.js'
 
 export function useHabitStore(state, setState) {
   const habits = state.habits || []
   const habitLog = state.habitLog || {}
 
-  function addHabit(name, { color = null, kind = 'custom', targetDays = 30, subOptions = [] } = {}) {
+  function addHabit(name, { color = null, kind = 'custom', targetDays = 30, subOptions = [], schedule = null, reminderTime = null, minutesGoal = null } = {}) {
     const trimmed = name.trim()
     if (!trimmed) return
     const habit = {
@@ -16,6 +17,9 @@ export function useHabitStore(state, setState) {
       targetDays: Math.max(1, Number(targetDays) || 30),
       startDate: todayISO(),
       subOptions,
+      schedule: normalizeSchedule(schedule),
+      reminderTime: reminderTime || null,
+      minutesGoal: Number(minutesGoal) > 0 ? Number(minutesGoal) : null,
       createdAt: new Date().toISOString(),
     }
     setState((s) => ({ ...s, habits: [...(s.habits || []), habit] }))
@@ -29,6 +33,43 @@ export function useHabitStore(state, setState) {
       ...s,
       habits: (s.habits || []).map((h) => (h.id === id ? { ...h, name: trimmed } : h)),
     }))
+  }
+
+  // schedule, reminder time, minutes goal, name…
+  function updateHabit(id, patch) {
+    setState((s) => ({
+      ...s,
+      habits: (s.habits || []).map((h) => {
+        if (h.id !== id) return h
+        const next = { ...h, ...patch }
+        if ('schedule' in patch) next.schedule = normalizeSchedule(patch.schedule)
+        if ('name' in patch) next.name = String(patch.name || '').trim() || h.name
+        return next
+      }),
+    }))
+  }
+
+  // Log a session: { minutes?, note?, option? }. Replaces that day's entry.
+  function logHabit(habitId, dateISO, entry = {}) {
+    setState((s) => {
+      const habitLogState = s.habitLog || {}
+      const dayMap = { ...(habitLogState[habitId] || {}) }
+      const clean = { done: true, at: new Date().toISOString() }
+      if (Number(entry.minutes) > 0) clean.minutes = Math.round(Number(entry.minutes))
+      if (entry.note && String(entry.note).trim()) clean.note = String(entry.note).trim()
+      if (entry.option) clean.option = entry.option
+      dayMap[dateISO] = clean
+      return { ...s, habitLog: { ...habitLogState, [habitId]: dayMap } }
+    })
+  }
+
+  function unlogHabit(habitId, dateISO) {
+    setState((s) => {
+      const habitLogState = s.habitLog || {}
+      const dayMap = { ...(habitLogState[habitId] || {}) }
+      delete dayMap[dateISO]
+      return { ...s, habitLog: { ...habitLogState, [habitId]: dayMap } }
+    })
   }
 
   function deleteHabit(id) {
@@ -84,6 +125,9 @@ export function useHabitStore(state, setState) {
     addHabit,
     editHabit,
     deleteHabit,
+    updateHabit,
+    logHabit,
+    unlogHabit,
     toggleHabitDay,
     toggleHabitToday,
     addHabitOption,

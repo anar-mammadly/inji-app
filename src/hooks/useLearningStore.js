@@ -5,7 +5,7 @@ export function useLearningStore(state, setState) {
   const learningGoals = state.learningGoals || []
   const journalEntries = state.journalEntries || []
 
-  function addLearningGoal({ title, subCategory, targetDate, targetProgress, unit }) {
+  function addLearningGoal({ title, subCategory, targetDate, targetProgress, unit, target = null, reminderTime = null }) {
     const trimmed = title.trim()
     if (!trimmed) return
     const goal = {
@@ -19,6 +19,8 @@ export function useLearningStore(state, setState) {
       unit: unit || 'percent',
       reminderIntervalMinutes: null,
       lastReminderAt: null,
+      target: target && Number(target.minutes) > 0 ? { minutes: Math.round(Number(target.minutes)), period: target.period === 'day' ? 'day' : 'week' } : null,
+      reminderTime: reminderTime || null,
     }
     setState((s) => ({ ...s, learningGoals: [...(s.learningGoals || []), goal] }))
     return goal.id
@@ -30,6 +32,27 @@ export function useLearningStore(state, setState) {
       learningGoals: (s.learningGoals || []).map((g) =>
         g.id === id ? { ...g, currentProgress: Math.max(0, Math.min(g.targetProgress, current)) } : g,
       ),
+    }))
+  }
+
+  function updateLearningGoal(id, patch) {
+    setState((s) => ({
+      ...s,
+      learningGoals: (s.learningGoals || []).map((g) => (g.id === id ? { ...g, ...patch } : g)),
+    }))
+  }
+
+  // "What I learned today": time spent and what it was, tied to a learning path
+  function logLearning(goalId, { minutes, text, date = todayISO() }) {
+    const mins = Math.round(Number(minutes) || 0)
+    const trimmed = String(text || '').trim()
+    if (!mins && !trimmed) return
+    setState((s) => ({
+      ...s,
+      journalEntries: [
+        ...(s.journalEntries || []),
+        { id: generateId(), goalId, date, minutes: mins, text: trimmed, createdAt: new Date().toISOString() },
+      ],
     }))
   }
 
@@ -84,6 +107,8 @@ export function useLearningStore(state, setState) {
     addLearningGoal,
     updateProgress,
     deleteLearningGoal,
+    updateLearningGoal,
+    logLearning,
     setReminderInterval,
     markReminded,
     addJournalEntry,

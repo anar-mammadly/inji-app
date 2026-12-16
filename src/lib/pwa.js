@@ -1,5 +1,6 @@
 // PWA helpers: service worker registration, install state and Web Push.
 import { supabase } from './supabase'
+import { vapidPublicKey } from './coachApi'
 
 export function registerServiceWorker() {
   if (!import.meta.env.PROD || typeof navigator === 'undefined' || !('serviceWorker' in navigator)) return
@@ -26,8 +27,6 @@ export function pushSupport() {
   return Notification.permission
 }
 
-export const VAPID_PUBLIC_KEY = import.meta.env.VITE_VAPID_PUBLIC_KEY || ''
-
 function base64UrlToBytes(b64) {
   const pad = '='.repeat((4 - (b64.length % 4)) % 4)
   const raw = atob((b64 + pad).replace(/-/g, '+').replace(/_/g, '/'))
@@ -48,13 +47,15 @@ export async function currentSubscription() {
 
 // Must run from a tap (iOS asks for permission only in response to one).
 export async function enablePush(userId) {
-  if (!VAPID_PUBLIC_KEY) throw new Error('missing-vapid-key')
+  // ask first, straight from the tap: iOS drops the request if anything is awaited before it
   const permission = await Notification.requestPermission()
   if (permission !== 'granted') throw new Error('permission-denied')
+  const publicKey = await vapidPublicKey()
+  if (!publicKey) throw new Error('missing-vapid-key')
   const reg = await readyRegistration()
   let sub = await reg.pushManager.getSubscription()
   if (!sub) {
-    sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: base64UrlToBytes(VAPID_PUBLIC_KEY) })
+    sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: base64UrlToBytes(publicKey) })
   }
   const json = sub.toJSON()
   const { error } = await supabase.from('push_subscriptions').upsert(

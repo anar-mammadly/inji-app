@@ -9,7 +9,7 @@ import Segmented from './ui/Segmented'
 const COLUMN_IDS = ['todo', 'inprog', 'done']
 const noop = () => {}
 
-export default function KanbanBoard({ tasks, onStart, onBack, onComplete, onAdd, onDelete, onEdit, onDropTask, onClearDone, cardRefs }) {
+export default function KanbanBoard({ tasks, onStart, onBack, onComplete, onAdd, onDelete, onEdit, onDropTask, onClearDone, onDetails, cardRefs }) {
   const { t } = useTranslation()
   // phones show one column at a time; tablets and up show all three
   const [mobileCol, setMobileCol] = useState('todo')
@@ -66,6 +66,7 @@ export default function KanbanBoard({ tasks, onStart, onBack, onComplete, onAdd,
               onDelete={onDelete}
               onEdit={onEdit}
               onClearDone={onClearDone}
+              onDetails={onDetails}
               cardRefs={cardRefs}
             />
           ))}

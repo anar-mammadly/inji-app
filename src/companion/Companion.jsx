@@ -98,6 +98,7 @@ export default function Companion({
   onPulse,
   beadCount,
   dailyGoal,
+  coachLine,
 }) {
   const { t, lang } = useTranslation()
   const { activeSession, settings, run, totals, lastRun } = timer
@@ -216,6 +217,16 @@ export default function Companion({
     } else if (timerEvent.type === 'overtime') say('overtime', undefined, 6500)
     else if (timerEvent.type === 'breakDone') say('breakDone', undefined, 6000)
   }, [timerEvent, say, react])
+
+  // the coach (server pushes, the evening report) speaks through her too
+  useEffect(() => {
+    if (!coachLine?.text) return
+    clearTimeout(timers.current.speech)
+    setSpeech({ text: coachLine.text, id: coachLine.id })
+    sound('drop')
+    react(coachLine.mood || 'cheer', 1200)
+    timers.current.speech = setTimeout(() => setSpeech(null), Math.min(16000, 5000 + coachLine.text.length * 60))
+  }, [coachLine, sound, react])
 
   // quiet mode switched on or off
   const wasMuted = useRef(muted)
