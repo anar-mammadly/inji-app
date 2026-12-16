@@ -1,7 +1,9 @@
 // POST { action: 'config' }  → { publicKey }            (no sign-in needed)
+// POST { action: 'subscribe', endpoint, p256dh, auth, userAgent } → saves this device for the caller
 // POST { action: 'test' }    → sends a test push to the caller's devices
+//                              → { devices, delivered, failures, text }
 import { adminClient, cors, json, readJson, requireUser, loadUserData } from '../_shared/http.ts'
-import { sendPush } from '../_shared/push.ts'
+import { sendPushReport } from '../_shared/push.ts'
 import { normalizeDiscipline } from '../_shared/discipline.js'
 import { generate, cleanLine } from '../_shared/gemini.ts'
 import { langOf, persona, TITLES, type Tone } from '../_shared/coach.ts'
@@ -18,6 +20,28 @@ Deno.serve(async (req) => {
   const user = await requireUser(admin, req)
   if (!user) return json({ error: 'unauthorized' }, 401)
 
+  if (body.action === 'subscribe') {
+    const endpoint = typeof body.endpoint === 'string' ? body.endpoint : ''
+    const p256dh = typeof body.p256dh === 'string' ? body.p256dh : ''
+    const auth = typeof body.auth === 'string' ? body.auth : ''
+    if (!/^https:\/\//.test(endpoint) || !p256dh || !auth) return json({ error: 'bad subscription' }, 400)
+    // Done here, not from the browser: a device last used by another account
+    // keeps its endpoint, and RLS would refuse to move that row to this user.
+    const { error } = await admin.from('push_subscriptions').upsert(
+      {
+        user_id: user.id,
+        endpoint,
+        p256dh,
+        auth,
+        user_agent: typeof body.userAgent === 'string' ? body.userAgent.slice(0, 300) : null,
+        failures: 0,
+      },
+      { onConflict: 'endpoint' },
+    )
+    if (error) return json({ error: error.message }, 500)
+    return json({ ok: true })
+  }
+
   if (body.action === 'test') {
     const row = await loadUserData(admin, user.id)
     const settings = normalizeDiscipline(row?.data?.discipline)
@@ -29,9 +53,15 @@ Deno.serve(async (req) => {
       timeoutMs: 12_000,
     })
     const text = cleanLine(line || (lang === 'az' ? 'Bildirişlər işləyir. Mən buradayam və izləyirəm.' : 'Notifications work. I am here and watching.'))
-    const delivered = await sendPush(admin, user.id, { title: TITLES[lang].test, body: text, tag: 'inji-test', kind: 'test' })
-    await admin.from('coach_messages').insert({ user_id: user.id, kind: 'test', title: TITLES[lang].test, body: text, pushed: delivered > 0 })
-    return json({ delivered, text })
+    let report
+    try {
+      report = await sendPushReport(admin, user.id, { title: TITLES[lang].test, body: text, tag: 'inji-test', kind: 'test' })
+    } catch (err) {
+      const msg = String((err as Error)?.message || err)
+      return json({ error: /VAPID/i.test(msg) ? 'vapid keys missing' : msg }, 500)
+    }
+    await admin.from('coach_messages').insert({ user_id: user.id, kind: 'test', title: TITLES[lang].test, body: text, pushed: report.delivered > 0 })
+    return json({ ...report, text })
   }
 
   return json({ error: 'unknown action' }, 400)

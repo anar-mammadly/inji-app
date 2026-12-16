@@ -6,7 +6,7 @@ import Segmented from '../ui/Segmented'
 import TimeInput24 from '../TimeInput24'
 import InstallHint from './InstallHint'
 import { useTranslation } from '../../i18n/LanguageContext'
-import { currentSubscription, disablePush, enablePush, pushSupport } from '../../lib/pwa'
+import { currentSubscription, disablePush, enablePush, pushSupport, syncPush } from '../../lib/pwa'
 import { revokeStatusToken, rotateStatusToken, sendTestPush, statusTokenInfo, statusUrl } from '../../lib/coachApi'
 import { labelClass } from '../ui/styles'
 
@@ -46,6 +46,7 @@ export default function DisciplineSettings({ open, onClose, discipline, onChange
     setSupport(pushSupport())
     setNote(null)
     currentSubscription().then((s) => setSubscribed(!!s)).catch(() => {})
+    if (user) syncPush().then((s) => setSubscribed(!!s)).catch((err) => console.warn('push sync failed:', err))
     if (user) statusTokenInfo().then(setTokenInfo).catch(() => {})
   }, [open, user])
 
@@ -65,14 +66,19 @@ export default function DisciplineSettings({ open, onClose, discipline, onChange
 
   const enable = () =>
     run('enable', async () => {
-      await enablePush(user.id)
+      await enablePush()
       setSubscribed(true)
       setNote({ text: t('pushEnabled') })
     })
   const test = () =>
     run('test', async () => {
-      const { delivered } = await sendTestPush()
-      setNote(delivered ? { text: t('pushTestSent') } : { error: true, text: t('pushTestNone') })
+      // re-register first, so a lost or outdated subscription is not the reason
+      await syncPush().catch((err) => console.warn('push sync failed:', err))
+      const { delivered, devices, failures = [] } = await sendTestPush()
+      if (delivered) return setNote({ text: t('pushTestSent') })
+      const f = failures[0]
+      const detail = f ? ` (${f.status || 'error'}${f.reason ? `: ${String(f.reason).slice(0, 120)}` : ''})` : ''
+      setNote({ error: true, text: (devices ? t('pushTestNone') : t('pushTestNoDevice')) + detail })
     })
   const disable = () =>
     run('disable', async () => {

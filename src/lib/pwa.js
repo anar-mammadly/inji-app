@@ -1,6 +1,6 @@
 // PWA helpers: service worker registration, install state and Web Push.
 import { supabase } from './supabase'
-import { vapidPublicKey } from './coachApi'
+import { registerPushSubscription, vapidPublicKey } from './coachApi'
 
 export function registerServiceWorker() {
   if (!import.meta.env.PROD || typeof navigator === 'undefined' || !('serviceWorker' in navigator)) return
@@ -45,30 +45,58 @@ export async function currentSubscription() {
   return reg ? reg.pushManager.getSubscription() : null
 }
 
+function sameKey(buffer, bytes) {
+  if (!buffer) return true // browser does not expose it: assume it matches
+  const a = new Uint8Array(buffer)
+  return a.length === bytes.length && a.every((v, i) => v === bytes[i])
+}
+
+// A subscription for this device made with the server's current VAPID key.
+// One made with an older key is silently rejected by the push service, so it is
+// replaced.
+async function freshSubscription(reg) {
+  const publicKey = await vapidPublicKey()
+  if (!publicKey) throw new Error('missing-vapid-key')
+  const key = base64UrlToBytes(publicKey)
+  let sub = await reg.pushManager.getSubscription()
+  if (sub && !sameKey(sub.options?.applicationServerKey, key)) {
+    await sub.unsubscribe().catch(() => {})
+    sub = null
+  }
+  if (!sub) sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key })
+  return sub
+}
+
+async function saveSubscription(sub) {
+  const json = sub.toJSON()
+  await registerPushSubscription({
+    endpoint: json.endpoint,
+    p256dh: json.keys.p256dh,
+    auth: json.keys.auth,
+    userAgent: navigator.userAgent.slice(0, 300),
+  })
+}
+
 // Must run from a tap (iOS asks for permission only in response to one).
-export async function enablePush(userId) {
+export async function enablePush() {
   // ask first, straight from the tap: iOS drops the request if anything is awaited before it
   const permission = await Notification.requestPermission()
   if (permission !== 'granted') throw new Error('permission-denied')
-  const publicKey = await vapidPublicKey()
-  if (!publicKey) throw new Error('missing-vapid-key')
   const reg = await readyRegistration()
-  let sub = await reg.pushManager.getSubscription()
-  if (!sub) {
-    sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: base64UrlToBytes(publicKey) })
-  }
-  const json = sub.toJSON()
-  const { error } = await supabase.from('push_subscriptions').upsert(
-    {
-      user_id: userId,
-      endpoint: json.endpoint,
-      p256dh: json.keys.p256dh,
-      auth: json.keys.auth,
-      user_agent: navigator.userAgent.slice(0, 300),
-    },
-    { onConflict: 'endpoint' },
-  )
-  if (error) throw error
+  const sub = await freshSubscription(reg)
+  await saveSubscription(sub)
+  return sub
+}
+
+// Run when the settings open: makes sure the server knows this device's
+// current subscription (the row can be gone after a failed send, a key change
+// or a sign-in with another account). → the subscription, or null
+export async function syncPush() {
+  if (pushSupport() !== 'granted') return null
+  const reg = await navigator.serviceWorker.getRegistration()
+  if (!reg || !(await reg.pushManager.getSubscription())) return null
+  const sub = await freshSubscription(await navigator.serviceWorker.ready)
+  await saveSubscription(sub)
   return sub
 }
 
