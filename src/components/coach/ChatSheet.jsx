@@ -75,6 +75,8 @@ export default function ChatSheet({ open, onClose, thread, title, signedIn, star
       const res = await askCoach(thread, message, lang)
       setMessages((m) => [...m, { id: `reply-${Date.now()}`, role: 'model', content: res.reply }])
       if (res.profile && res.profile !== profile) onProfileChange?.(res.profile)
+      // remember which language the user talks to the coach in (App decides)
+      if (res.lang) window.dispatchEvent(new CustomEvent('inji-coach-lang', { detail: res.lang }))
     } catch (err) {
       setError(err.code === 'rate_limited' ? t('coachRateLimited') : t('coachUnavailable'))
     } finally {

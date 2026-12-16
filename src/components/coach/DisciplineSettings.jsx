@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { BellRing, Copy, KeyRound, Lock, Megaphone, Moon } from 'lucide-react'
+import { BellRing, Copy, KeyRound, Languages, Lock, Megaphone, Moon } from 'lucide-react'
 import Modal from '../ui/Modal'
 import Button from '../ui/Button'
 import Segmented from '../ui/Segmented'
@@ -142,6 +142,20 @@ export default function DisciplineSettings({ open, onClose, discipline, onChange
             ]}
           />
           <p className="text-[12px] font-semibold text-textMuted">{t(`toneHint_${d.tone}`)}</p>
+        </Section>
+
+        <Section icon={Languages} title={t('coachLangTitle')}>
+          <Segmented
+            className="w-full"
+            value={d.coachLang || 'auto'}
+            onChange={(v) => onChange({ coachLang: v === 'auto' ? null : v })}
+            options={[
+              { value: 'auto', label: t('coachLangAuto') },
+              { value: 'az', label: 'Azərbaycanca' },
+              { value: 'en', label: 'English' },
+            ]}
+          />
+          <p className="text-[12px] font-semibold text-textMuted">{t('coachLangHint')}</p>
         </Section>
 
         <Section icon={Moon} title={t('scheduleTitle')}>

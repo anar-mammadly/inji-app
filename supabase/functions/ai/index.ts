@@ -11,7 +11,7 @@
 import { adminClient, cors, json, readJson, requireUser, loadUserData } from '../_shared/http.ts'
 import { generate, cleanLine } from '../_shared/gemini.ts'
 import { consequencePrompt, describeItem, intakePrompt, langOf, persona, splitProfile, type Tone } from '../_shared/coach.ts'
-import { addDaysISO, buildAgenda, habitEntry, normalizeDiscipline, normalizeSchedule, normalizeLearningTarget } from '../_shared/discipline.js'
+import { addDaysISO, buildAgenda, detectLang, habitEntry, normalizeDiscipline, normalizeSchedule, normalizeLearningTarget } from '../_shared/discipline.js'
 
 const HOURLY_LIMIT = 60
 const HISTORY_TURNS = 20
@@ -81,7 +81,11 @@ Deno.serve(async (req) => {
   const row = await loadUserData(admin, user.id)
   const state = row?.data || {}
   const settings = normalizeDiscipline(state.discipline)
-  const lang = body.lang === 'en' || body.lang === 'az' ? (body.lang as 'az' | 'en') : langOf(settings)
+  // the coach's own language setting wins over the app's; in a chat, the
+  // language the user just wrote in wins over both
+  const asked = body.lang === 'en' || body.lang === 'az' ? (body.lang as 'az' | 'en') : null
+  let lang: 'az' | 'en' = settings.coachLang || asked || langOf(settings)
+  if (body.mode === 'chat') lang = (detectLang(body.message) as 'az' | 'en' | null) || lang
   const tone = settings.tone as Tone
 
   if (body.mode === 'consequence') {
@@ -147,7 +151,7 @@ Deno.serve(async (req) => {
     const { error: saveError } = await admin.from('ai_messages').insert(rows)
     if (saveError) console.error('ai_messages insert', saveError.message)
 
-    return json({ reply, profile: learned || profile, intake: intake && !learned })
+    return json({ reply, profile: learned || profile, intake: intake && !learned, lang })
   }
 
   return json({ error: 'unknown mode' }, 400)

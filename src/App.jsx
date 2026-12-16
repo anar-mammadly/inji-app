@@ -266,6 +266,19 @@ export default function App() {
     if (user && sync.status === 'synced' && discipline.lang !== lang) setDiscipline({ lang })
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [user, sync.status, lang, discipline.lang])
+
+  // Someone who keeps the app in English but writes to Sədəf in Azerbaijani
+  // (or the other way round) gets reminders in the language they write in,
+  // until they pick one in the coach settings.
+  useEffect(() => {
+    function onCoachLang(e) {
+      const spoken = e.detail
+      if ((spoken === 'az' || spoken === 'en') && !discipline.coachLang && spoken !== lang) setDiscipline({ coachLang: spoken })
+    }
+    window.addEventListener('inji-coach-lang', onCoachLang)
+    return () => window.removeEventListener('inji-coach-lang', onCoachLang)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [discipline.coachLang, lang])
   const [activeBoardId, setActiveBoardId] = useState(boards[0]?.id)
 
   useEffect(() => {

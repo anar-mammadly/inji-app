@@ -3,6 +3,8 @@ import {
   bakuClock,
   bakuInstant,
   buildAgenda,
+  coachLangOf,
+  detectLang,
   completeItem,
   daySummary,
   habitDueOn,
@@ -161,5 +163,25 @@ describe('robustness', () => {
     const agenda = buildAgenda(state, new Date('2026-12-16T10:00:00.000Z'))
     expect(agenda.items.map((i) => i.key).sort()).toEqual(['learning:l1', 'task:t1'])
     expect(agenda.items.find((i) => i.kind === 'learning').title).toBe('—')
+  })
+})
+
+describe('coach language', () => {
+  it('reads the language the user writes in', () => {
+    expect(detectLang('salam')).toBe('az')
+    expect(detectLang('Salam test')).toBe('az')
+    expect(detectLang('bu gün 2 saat məşq etdim')).toBe('az')
+    expect(detectLang('bugun getmedim, cox yorulmusam')).toBe('az')
+    expect(detectLang('I went to the gym today')).toBe('en')
+    expect(detectLang('hello')).toBe('en')
+    expect(detectLang('ok 👍')).toBe(null)
+    expect(detectLang('')).toBe(null)
+  })
+
+  it('prefers the coach language setting over the app language', () => {
+    expect(coachLangOf({ lang: 'en' })).toBe('en')
+    expect(coachLangOf({ lang: 'en', coachLang: 'az' })).toBe('az')
+    expect(coachLangOf({})).toBe('az')
+    expect(normalizeDiscipline({ coachLang: 'fr' }).coachLang).toBe(null)
   })
 })

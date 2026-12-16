@@ -1,6 +1,7 @@
 // Sədəf, the coach: who she is, what she says and how hard she pushes.
 // Every message has a written-in-advance fallback, used when the AI is
 // unavailable, so a reminder is never lost.
+import { coachLangOf } from './discipline.js'
 
 export type Lang = 'az' | 'en'
 export type Tone = 'gentle' | 'strict' | 'brutal'
@@ -17,8 +18,8 @@ type Item = {
   profile?: string | null
 }
 
-export function langOf(settings: { lang?: string }): Lang {
-  return settings?.lang === 'en' ? 'en' : 'az'
+export function langOf(settings: { lang?: string; coachLang?: string | null }): Lang {
+  return coachLangOf(settings) as Lang
 }
 
 const TONE_RULES: Record<Lang, Record<Tone, string>> = {

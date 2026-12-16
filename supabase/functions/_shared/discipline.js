@@ -19,6 +19,7 @@ export const DEFAULT_DISCIPLINE = {
   quietEnd: '08:00', // …until
   maxPushesPerDay: 12,
   lockMode: 'overdue', // 'off' | 'overdue' (late items lock) | 'allToday' (locked until today is done)
+  coachLang: null, // 'az' | 'en' | null = follow the app's language
 }
 
 const TONES = ['gentle', 'strict', 'brutal']
@@ -36,7 +37,45 @@ export function normalizeDiscipline(raw) {
   if (!LOCK_MODES.includes(d.lockMode)) d.lockMode = DEFAULT_DISCIPLINE.lockMode
   d.remindEveryMin = clampInt(d.remindEveryMin, 15, 600, DEFAULT_DISCIPLINE.remindEveryMin)
   d.maxPushesPerDay = clampInt(d.maxPushesPerDay, 1, 50, DEFAULT_DISCIPLINE.maxPushesPerDay)
+  if (d.coachLang !== 'az' && d.coachLang !== 'en') d.coachLang = null
   return d
+}
+
+// The language the coach writes in: its own setting, else the app's.
+export function coachLangOf(settings) {
+  if (settings?.coachLang === 'az' || settings?.coachLang === 'en') return settings.coachLang
+  return settings?.lang === 'en' ? 'en' : 'az'
+}
+
+// Guess whether a chat message is Azerbaijani or English, so the coach answers
+// in the language the user actually writes in (many people keep the app in
+// English but talk in Azerbaijani). null = can't tell (e.g. "ok", "👍").
+const AZ_WORDS = new Set(
+  ('salam sağol sagol təşəkkür tesekkur necə nece nə ne niyə niye bəli beli hə he yox var yoxdu mən men sən sen biz siz ' +
+    'mənə mene sənə sene mənim menim bu gün bugün bugun bu gun indi sabah dünən dunen etdim etmədim etmedim edim edirəm edirem ' +
+    'yaxşı yaxsi pis çox cox az olar olmaz deyil deyiləm amma ancaq və ve ilə ile üçün ucun kimi necəsən necesen başla basla ' +
+    'getdim getmədim getmedim öyrəndim oyrendim saat dəqiqə deqiqe kq boyum çəkim cekim yeyirəm yeyirem test').split(' '),
+)
+const EN_WORDS = new Set(
+  ('the and you your i i\'m im my me is are was were what why how when hello hi hey thanks thank yes no today tomorrow yesterday ' +
+    'did didn\'t do don\'t done went learned learnt minutes hours weight height eat ate please help can could should would will ' +
+    'not but with for this that just').split(' '),
+)
+export function detectLang(text) {
+  const s = String(text || '').toLowerCase()
+  if (!s.trim()) return null
+  if (/[əğı]/.test(s)) return 'az'
+  let az = 0
+  let en = 0
+  for (const word of s.split(/[^a-zəğıöüşç']+/)) {
+    if (!word) continue
+    if (AZ_WORDS.has(word)) az++
+    if (EN_WORDS.has(word)) en++
+  }
+  if (/[öüşç]/.test(s)) az += 2
+  if (az > en) return 'az'
+  if (en > az) return 'en'
+  return null
 }
 
 function clampInt(value, min, max, fallback) {
