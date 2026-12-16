@@ -29,6 +29,10 @@ export default [
     languageOptions: { globals: { ...globals.node } },
   },
   {
+    files: ['public/sw.js'],
+    languageOptions: { sourceType: 'script', globals: globals.serviceworker },
+  },
+  {
     files: ['*.config.js'],
     languageOptions: { globals: globals.node },
   },
