@@ -1,0 +1,17 @@
+# Supabase CLI settings for inji's Edge Functions.
+# Deploy: supabase functions deploy --project-ref <ref>   (see SETUP.md)
+project_id = "inji-app"
+
+# Each function checks who is calling itself: the signed-in user's token
+# (ai, push), a shared cron secret (tick) or a personal status token (status).
+[functions.ai]
+verify_jwt = false
+
+[functions.push]
+verify_jwt = false
+
+[functions.tick]
+verify_jwt = false
+
+[functions.status]
+verify_jwt = false

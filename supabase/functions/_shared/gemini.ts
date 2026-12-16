@@ -1,0 +1,71 @@
+// Google Gemini (free tier) through its REST API. The key stays server-side.
+export type Turn = { role: 'user' | 'model'; text: string }
+
+function models(fast: boolean) {
+  const main = Deno.env.get('GEMINI_MODEL') || 'gemini-flash-latest'
+  const quick = Deno.env.get('GEMINI_FAST_MODEL') || 'gemini-3.5-flash-lite'
+  return fast ? [quick, 'gemini-flash-lite-latest', main] : [main, quick]
+}
+
+// → the reply text, or null if every model failed (callers then fall back
+// to a written-in-advance line, so a quota hiccup never silences the coach)
+export async function generate({
+  system,
+  turns,
+  fast = false,
+  timeoutMs = 25_000,
+  temperature = 0.9,
+}: {
+  system: string
+  turns: Turn[]
+  fast?: boolean
+  timeoutMs?: number
+  temperature?: number
+}): Promise<string | null> {
+  const key = Deno.env.get('GEMINI_API_KEY')
+  if (!key) {
+    console.error('GEMINI_API_KEY missing')
+    return null
+  }
+  const body = {
+    systemInstruction: { parts: [{ text: system }] },
+    contents: turns.map((t) => ({ role: t.role, parts: [{ text: t.text }] })),
+    generationConfig: { temperature },
+    safetySettings: [
+      { category: 'HARM_CATEGORY_HARASSMENT', threshold: 'BLOCK_ONLY_HIGH' },
+    ],
+  }
+  for (const model of [...new Set(models(fast))]) {
+    try {
+      const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key },
+        body: JSON.stringify(body),
+        signal: AbortSignal.timeout(timeoutMs),
+      })
+      if (!res.ok) {
+        console.error('gemini', model, res.status, (await res.text()).slice(0, 300))
+        continue
+      }
+      const data = await res.json()
+      const parts = data?.candidates?.[0]?.content?.parts || []
+      const text = parts
+        .filter((p: { thought?: boolean; text?: string }) => !p.thought && typeof p.text === 'string')
+        .map((p: { text: string }) => p.text)
+        .join('')
+        .trim()
+      if (text) return text
+    } catch (err) {
+      console.error('gemini', model, String(err))
+    }
+  }
+  return null
+}
+
+// Push notifications are short; models sometimes wrap lines in quotes or markdown.
+export function cleanLine(text: string, max = 230) {
+  let s = text.replace(/\*\*|__|`|#+\s/g, '').replace(/\s+/g, ' ').trim()
+  s = s.replace(/^["“”«»']+|["“”«»']+$/g, '').trim()
+  if (s.length > max) s = s.slice(0, max - 1).replace(/\s+\S*$/, '') + '…'
+  return s
+}

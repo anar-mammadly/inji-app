@@ -287,6 +287,56 @@ export function lockStatus(agenda) {
   return { locked: blocking.length > 0, pending: blocking.length, open: open.length, late: late.length, blocking }
 }
 
+// ── the day rollover of the pearl jar (shared with the app's useStreak) ────
+
+// the jar's "week" is today plus the six days before it
+const WEEK_SPAN_DAYS = 6
+
+// Entries of the per-day history that still fall inside the rolling week.
+// History is appended once per *active* day, so after a break the last six
+// entries can reach back for weeks — filter by date, never by position.
+export function historyInWeek(history = [], today = bakuClock().iso) {
+  const oldest = addDaysISO(today, -WEEK_SPAN_DAYS)
+  return history.filter((h) => h && h.date >= oldest && h.date < today)
+}
+
+export function weeklyBeadCount(state, today = bakuClock().iso) {
+  return (state.beadCount || 0) + historyInWeek(state.history, today).reduce((sum, h) => sum + (h.count || 0), 0)
+}
+
+export function applyDateRollover(
+  { beadCount, lastActiveDate, streakDays, history = [], todayBeadCategories = [] },
+  today = bakuClock().iso,
+) {
+  if (lastActiveDate === today) {
+    return { beadCount, lastActiveDate, streakDays, history, todayBeadCategories }
+  }
+
+  const yesterday = addDaysISO(today, -1)
+  let nextStreak = streakDays
+  let nextHistory = history
+
+  if (lastActiveDate) {
+    nextHistory = historyInWeek([...history, { date: lastActiveDate, count: beadCount }], today)
+  }
+
+  if (lastActiveDate === yesterday && beadCount > 0) {
+    nextStreak = streakDays + 1
+  } else if (lastActiveDate === yesterday && beadCount === 0) {
+    nextStreak = 0
+  } else if (lastActiveDate && lastActiveDate < yesterday) {
+    nextStreak = 0
+  }
+
+  return {
+    beadCount: 0,
+    lastActiveDate: today,
+    streakDays: nextStreak,
+    history: nextHistory,
+    todayBeadCategories: [],
+  }
+}
+
 // ── marking an item done (used by the status API's "complete") ─────────────
 
 // → the new state, or null when there is nothing to change.
@@ -296,6 +346,12 @@ export function completeItem(state, key, now = new Date(), extra = {}) {
   const [kind, id] = String(key).split(/:(.*)/s)
   const stamp = now.toISOString()
   const today = bakuClock(now).iso
+
+  if (state.lastActiveDate && state.lastActiveDate !== today) {
+    // the blob was last touched on an earlier day: roll it over first, so a
+    // pearl earned now counts for today, exactly as the app would do it
+    state = { ...state, ...applyDateRollover(state, today) }
+  }
 
   if (kind === 'task') {
     const task = (state.tasks || []).find((t) => t.id === id)
