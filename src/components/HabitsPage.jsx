@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { useCoachProfiles } from '../hooks/useCoachProfiles'
 import { Link2, Plus, X } from 'lucide-react'
 import { useTranslation } from '../i18n/LanguageContext'
 import HabitChainCard from './HabitChainCard'
@@ -27,6 +28,8 @@ export default function HabitsPage({
   signedIn,
 }) {
   const { t } = useTranslation()
+  const { profiles, setProfile } = useCoachProfiles(signedIn)
+  const [justAdded, setJustAdded] = useState(null) // a new habit opens with the coach's intake
   const [adding, setAdding] = useState(false)
   const [name, setName] = useState('')
   const [targetDays, setTargetDays] = useState(30)
@@ -54,7 +57,7 @@ export default function HabitsPage({
     if (!trimmed) return
     const days = customDays ? Math.max(1, parseInt(customDays, 10) || 30) : targetDays
     const color = HABIT_COLORS[habits.length % HABIT_COLORS.length]
-    onAddHabit(trimmed, { targetDays: days, color, subOptions, schedule, reminderTime: reminderTime || null, minutesGoal })
+    const id = onAddHabit(trimmed, { targetDays: days, color, subOptions, schedule, reminderTime: reminderTime || null, minutesGoal })
     setName('')
     setCustomDays('')
     setTargetDays(30)
@@ -64,6 +67,7 @@ export default function HabitsPage({
     setReminderTime('')
     setMinutesGoal('')
     setAdding(false)
+    setJustAdded(id)
   }
 
   return (
@@ -220,6 +224,9 @@ export default function HabitsPage({
               onLog={(dateISO, entry) => onLogHabit(habit.id, dateISO, entry)}
               onUnlog={(dateISO) => onUnlogHabit(habit.id, dateISO)}
               signedIn={signedIn}
+              profile={profiles[`habit:${habit.id}`] || null}
+              onProfileChange={(summary) => setProfile(`habit:${habit.id}`, summary)}
+              autoChat={justAdded === habit.id}
             />
           ))}
         </div>

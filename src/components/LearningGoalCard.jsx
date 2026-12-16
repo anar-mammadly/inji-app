@@ -1,6 +1,6 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { format, parseISO } from 'date-fns'
-import { X, BookOpen, GraduationCap, Sparkles, Bell, CalendarDays, Timer, MessageCircle, PenLine } from 'lucide-react'
+import { X, BookOpen, GraduationCap, Sparkles, Bell, CalendarDays, Timer, MessageCircle, PenLine, Compass } from 'lucide-react'
 import Button from './ui/Button'
 import Modal from './ui/Modal'
 import Segmented from './ui/Segmented'
@@ -79,11 +79,14 @@ function TargetModal({ open, onClose, goal, onSave }) {
   )
 }
 
-export default function LearningGoalCard({ goal, onUpdateProgress, onSetReminder, onDelete, journalEntries = [], onLog, onUpdateGoal, signedIn }) {
+export default function LearningGoalCard({ goal, onUpdateProgress, onSetReminder, onDelete, journalEntries = [], onLog, onUpdateGoal, signedIn, profile = null, onProfileChange, autoChat = false }) {
   const { t } = useTranslation()
   const [logOpen, setLogOpen] = useState(false)
   const [targetOpen, setTargetOpen] = useState(false)
-  const [chatOpen, setChatOpen] = useState(false)
+  const [chatOpen, setChatOpen] = useState(autoChat && signedIn)
+  useEffect(() => {
+    if (autoChat && signedIn) setChatOpen(true)
+  }, [autoChat, signedIn])
   const today = todayISO()
   const target = normalizeLearningTarget(goal.target)
   const spent = target ? learningMinutes(journalEntries, goal.id, target.period === 'day' ? today : weekStartISO(today), today) : 0
@@ -159,6 +162,16 @@ export default function LearningGoalCard({ goal, onUpdateProgress, onSetReminder
         />
       </div>
 
+      {signedIn && !profile && (
+        <button
+          onClick={() => setChatOpen(true)}
+          className="flex items-center gap-2 rounded-2xl border-2 border-dashed border-blue bg-blueSoft px-3 py-2 text-left text-[13px] font-extrabold text-blueInk"
+        >
+          <Compass size={16} strokeWidth={2.6} className="shrink-0" />
+          <span className="min-w-0">{t('intakeStart')}</span>
+        </button>
+      )}
+
       {/* time on it: "10 min a day of English" */}
       <div className="rounded-2xl border-2 border-border p-3 flex flex-col gap-2.5">
         {target ? (
@@ -201,7 +214,7 @@ export default function LearningGoalCard({ goal, onUpdateProgress, onSetReminder
 
       <LearningLogModal open={logOpen} onClose={() => setLogOpen(false)} goal={goal} onSave={(entry) => onLog(goal.id, entry)} />
       {targetOpen && <TargetModal open onClose={() => setTargetOpen(false)} goal={goal} onSave={(patch) => onUpdateGoal(goal.id, patch)} />}
-      <ChatSheet open={chatOpen} onClose={() => setChatOpen(false)} thread={`learning:${goal.id}`} title={goal.title} signedIn={signedIn} starter={t('learnChatStarter')} />
+      <ChatSheet open={chatOpen} onClose={() => setChatOpen(false)} thread={`learning:${goal.id}`} title={goal.title} signedIn={signedIn} starter={t('learnChatStarter')} intakeCapable profile={profile} onProfileChange={onProfileChange} />
 
       <div>
         <div className="flex items-center gap-1.5 text-[13px] font-bold text-textSecondary mb-2">

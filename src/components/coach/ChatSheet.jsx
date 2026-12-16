@@ -1,15 +1,16 @@
 import { useEffect, useRef, useState } from 'react'
-import { SendHorizontal, Trash2 } from 'lucide-react'
+import { ClipboardList, RotateCcw, SendHorizontal, Trash2 } from 'lucide-react'
 import Modal from '../ui/Modal'
 import { PearlIcon } from '../../companion/CompanionCharacter'
 import { useTranslation } from '../../i18n/LanguageContext'
-import { askCoach, clearThread, loadThread } from '../../lib/coachApi'
+import { askCoach, clearThread, loadThread, resetProfile, startIntake } from '../../lib/coachApi'
 import { textareaClass } from '../ui/styles'
 
 // A conversation with the coach about one habit, learning path or the day.
-// The history lives on the server (ai_messages), so it follows the user
-// across devices.
-export default function ChatSheet({ open, onClose, thread, title, signedIn, starter }) {
+// History lives on the server (ai_messages), so it follows the user across
+// devices. A habit / learning thread begins with an intake interview: while
+// there is no `profile`, the coach asks about the starting point first.
+export default function ChatSheet({ open, onClose, thread, title, signedIn, starter, intakeCapable = false, profile = null, onProfileChange }) {
   const { t, lang } = useTranslation()
   const [messages, setMessages] = useState([])
   const [loading, setLoading] = useState(false)
@@ -17,20 +18,46 @@ export default function ChatSheet({ open, onClose, thread, title, signedIn, star
   const [error, setError] = useState(null)
   const [text, setText] = useState('')
   const endRef = useRef(null)
+  const opened = useRef(false)
+
+  async function begin() {
+    setSending(true)
+    setError(null)
+    try {
+      const res = await startIntake(thread, lang)
+      setMessages((m) => [...m, { id: `open-${Date.now()}`, role: 'model', content: res.reply }])
+    } catch (err) {
+      setError(err.code === 'rate_limited' ? t('coachRateLimited') : t('coachUnavailable'))
+    } finally {
+      setSending(false)
+    }
+  }
 
   useEffect(() => {
-    if (!open || !signedIn) return
+    if (!open || !signedIn) {
+      opened.current = false
+      return
+    }
     let alive = true
     setLoading(true)
     setError(null)
     loadThread(thread)
-      .then((rows) => alive && setMessages(rows))
+      .then((rows) => {
+        if (!alive) return
+        setMessages(rows)
+        // first visit without a profile: the coach starts asking
+        if (intakeCapable && !profile && rows.length === 0 && !opened.current) {
+          opened.current = true
+          begin()
+        }
+      })
       .catch(() => alive && setError(t('coachLoadFailed')))
       .finally(() => alive && setLoading(false))
     return () => {
       alive = false
     }
-  }, [open, thread, signedIn, t])
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, thread, signedIn])
 
   useEffect(() => {
     endRef.current?.scrollIntoView({ block: 'end' })
@@ -45,8 +72,9 @@ export default function ChatSheet({ open, onClose, thread, title, signedIn, star
     setText('')
     setMessages((m) => [...m, { id: `local-${Date.now()}`, role: 'user', content: message }])
     try {
-      const { reply } = await askCoach(thread, message, lang)
-      setMessages((m) => [...m, { id: `reply-${Date.now()}`, role: 'model', content: reply }])
+      const res = await askCoach(thread, message, lang)
+      setMessages((m) => [...m, { id: `reply-${Date.now()}`, role: 'model', content: res.reply }])
+      if (res.profile && res.profile !== profile) onProfileChange?.(res.profile)
     } catch (err) {
       setError(err.code === 'rate_limited' ? t('coachRateLimited') : t('coachUnavailable'))
     } finally {
@@ -60,17 +88,42 @@ export default function ChatSheet({ open, onClose, thread, title, signedIn, star
     setMessages([])
   }
 
+  async function redoIntake() {
+    if (!window.confirm(t('intakeRedoConfirm'))) return
+    await resetProfile(thread).catch(() => {})
+    onProfileChange?.(null)
+    setMessages([])
+    opened.current = true
+    begin()
+  }
+
   return (
     <Modal open={open} onClose={onClose} title={title}>
       {!signedIn ? (
         <p className="text-[14px] font-semibold text-textSecondary">{t('coachSignInNeeded')}</p>
       ) : (
         <div className="flex flex-col gap-3">
-          <div className="flex flex-col gap-2 max-h-[52dvh] overflow-y-auto overscroll-contain pr-1 -mr-1">
+          {intakeCapable && (
+            profile ? (
+              <details className="rounded-2xl bg-surfaceAlt px-3 py-2">
+                <summary className="flex items-center gap-1.5 cursor-pointer text-[12px] font-extrabold text-textSecondary">
+                  <ClipboardList size={14} /> {t('intakeKnown')}
+                </summary>
+                <p className="mt-1.5 text-[13px] text-textPrimary">{profile}</p>
+                <button onClick={redoIntake} className="mt-1.5 inline-flex items-center gap-1 text-[12px] font-bold text-blueInk hover:underline">
+                  <RotateCcw size={12} /> {t('intakeRedo')}
+                </button>
+              </details>
+            ) : (
+              <p className="rounded-2xl bg-blueSoft px-3 py-2 text-[12px] font-bold text-blueInk">{t('intakeExplain')}</p>
+            )
+          )}
+
+          <div className="flex flex-col gap-2 max-h-[50dvh] overflow-y-auto overscroll-contain pr-1 -mr-1">
             {loading && <p className="text-[13px] font-bold text-textMuted">{t('loading')}</p>}
-            {!loading && messages.length === 0 && (
+            {!loading && !sending && messages.length === 0 && (
               <div className="flex items-start gap-2 rounded-2xl bg-surfaceAlt p-3">
-                <PearlIcon size={22} />
+                <span className="shrink-0"><PearlIcon size={22} /></span>
                 <p className="text-[14px] text-textSecondary">{starter || t('coachChatStarter')}</p>
               </div>
             )}
@@ -82,7 +135,7 @@ export default function ChatSheet({ open, onClose, thread, title, signedIn, star
               ) : (
                 <div key={m.id} className="self-start max-w-[92%] flex items-start gap-2">
                   <span className="mt-1 shrink-0"><PearlIcon size={20} /></span>
-                  <div className="rounded-2xl rounded-bl-md border-2 border-border bg-white px-3.5 py-2 text-[14px] text-textPrimary whitespace-pre-wrap break-words">
+                  <div className="min-w-0 rounded-2xl rounded-bl-md border-2 border-border bg-white px-3.5 py-2 text-[14px] text-textPrimary whitespace-pre-wrap break-words">
                     {m.content}
                   </div>
                 </div>
@@ -92,7 +145,14 @@ export default function ChatSheet({ open, onClose, thread, title, signedIn, star
             <div ref={endRef} />
           </div>
 
-          {error && <p role="alert" className="text-[13px] font-bold text-coralInk">{error}</p>}
+          {error && (
+            <p role="alert" className="text-[13px] font-bold text-coralInk">
+              {error}{' '}
+              {intakeCapable && !profile && messages.length === 0 && (
+                <button onClick={begin} className="underline">{t('retry')}</button>
+              )}
+            </p>
+          )}
 
           <form onSubmit={send} className="flex items-end gap-2">
             <textarea
@@ -102,8 +162,8 @@ export default function ChatSheet({ open, onClose, thread, title, signedIn, star
               onKeyDown={(e) => {
                 if (e.key === 'Enter' && !e.shiftKey) send(e)
               }}
-              placeholder={t('coachChatPlaceholder')}
-              className={`${textareaClass} flex-1`}
+              placeholder={intakeCapable && !profile ? t('intakePlaceholder') : t('coachChatPlaceholder')}
+              className={`${textareaClass} flex-1 min-w-0`}
               maxLength={2000}
             />
             <button

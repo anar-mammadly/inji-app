@@ -1,5 +1,5 @@
-import { useMemo, useState } from 'react'
-import { AlarmClock, CalendarCheck, Flame, MessageCircle, PartyPopper, Pencil, Plus, Settings2, X } from 'lucide-react'
+import { useEffect, useMemo, useState } from 'react'
+import { AlarmClock, CalendarCheck, Compass, Flame, MessageCircle, PartyPopper, Pencil, Plus, Settings2, X } from 'lucide-react'
 import { todayISO } from '../utils/day'
 import { useTranslation } from '../i18n/LanguageContext'
 import HabitChainLinks from './HabitChainLinks'
@@ -120,12 +120,18 @@ export default function HabitChainCard({
   onLog,
   onUnlog,
   signedIn,
+  profile = null,
+  onProfileChange,
+  autoChat = false,
 }) {
   const { t } = useTranslation()
   const todayKey = todayISO()
   const [logDate, setLogDate] = useState(null)
   const [settingsOpen, setSettingsOpen] = useState(false)
-  const [chatOpen, setChatOpen] = useState(false)
+  const [chatOpen, setChatOpen] = useState(autoChat && signedIn)
+  useEffect(() => {
+    if (autoChat && signedIn) setChatOpen(true)
+  }, [autoChat, signedIn])
 
   const schedule = normalizeSchedule(habit.schedule)
   const color = habit.color || '#FF4B4B'
@@ -195,6 +201,16 @@ export default function HabitChainCard({
         </div>
       </div>
 
+      {signedIn && !profile && (
+        <button
+          onClick={() => setChatOpen(true)}
+          className="flex items-center gap-2 rounded-2xl border-2 border-dashed border-blue bg-blueSoft px-3 py-2 text-left text-[13px] font-extrabold text-blueInk"
+        >
+          <Compass size={16} strokeWidth={2.6} className="shrink-0" />
+          <span className="min-w-0">{t('intakeStart')}</span>
+        </button>
+      )}
+
       {schedule.type === 'timesPerWeek' ? (
         <div className="flex flex-col gap-1.5">
           <div className="flex justify-between text-[12px] font-extrabold text-textSecondary">
@@ -257,6 +273,9 @@ export default function HabitChainCard({
         title={displayName}
         signedIn={signedIn}
         starter={t('habitChatStarter')}
+        intakeCapable
+        profile={profile}
+        onProfileChange={onProfileChange}
       />
     </Card>
   )

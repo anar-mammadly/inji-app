@@ -99,3 +99,18 @@ export async function revokeStatusToken() {
 export function statusUrl(token) {
   return `${FUNCTIONS_URL}/status?token=${token}`
 }
+
+// the coach opens the intake interview of a habit / learning thread
+export const startIntake = (thread, lang) => call('ai', { mode: 'start', thread, lang })
+
+export async function loadProfiles() {
+  const { data, error } = await supabase.from('coach_profiles').select('subject, summary, updated_at')
+  if (error) throw error
+  return Object.fromEntries((data || []).map((r) => [r.subject, r.summary]))
+}
+
+// forget the intake answers (and the conversation) so the coach asks again
+export async function resetProfile(subject) {
+  await supabase.from('coach_profiles').delete().eq('subject', subject)
+  await clearThread(subject)
+}

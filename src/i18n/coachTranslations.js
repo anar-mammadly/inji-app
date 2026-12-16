@@ -4,6 +4,13 @@
 export const coachTranslations = {
   en: {
     navToday: 'Today',
+    retry: 'Try again',
+    intakeStart: 'Before you start: answer Sadaf\'s questions so she knows where you stand',
+    intakeExplain: 'First, Sadaf learns your starting point. Answer honestly — she will use it to hold you to account.',
+    intakeKnown: 'What Sadaf knows about you',
+    intakeRedo: 'Answer the questions again',
+    intakeRedoConfirm: 'Forget the answers and this conversation, and start the questions again?',
+    intakePlaceholder: 'Your answer…',
     today: 'Today',
     undo: 'Undo',
     remove: 'Remove',
@@ -167,6 +174,13 @@ export const coachTranslations = {
 
   az: {
     navToday: 'Bu gün',
+    retry: 'Yenidən yoxla',
+    intakeStart: 'Başlamazdan əvvəl: Sədəfin suallarına cavab ver ki, vəziyyətini bilsin',
+    intakeExplain: 'Əvvəlcə Sədəf başlanğıc nöqtəni öyrənir. Dürüst cavab ver — səni məhz bununla hesaba çəkəcək.',
+    intakeKnown: 'Sədəfin sənin haqqında bildikləri',
+    intakeRedo: 'Suallara yenidən cavab ver',
+    intakeRedoConfirm: 'Cavablar və bu söhbət unudulsun, suallar yenidən başlasın?',
+    intakePlaceholder: 'Cavabın…',
     today: 'Bu gün',
     undo: 'Geri al',
     remove: 'Sil',

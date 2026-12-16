@@ -77,18 +77,21 @@ function PageLoading() {
 
 const PAGES = ['today', 'board', 'plan', 'habits', 'calendar', 'learning', 'notes', 'stats', 'profile']
 
-// a notification tap or the Home Screen icon opens a page through ?page=
+// A notification tap or the Home Screen icon opens a page through ?page=.
+// Read once per page load (React may call state initialisers twice), then
+// dropped from the address bar so a reload doesn't jump back there.
+let startPage = null
 function initialPage() {
+  if (startPage) return startPage
+  startPage = 'today'
   try {
     const wanted = new URLSearchParams(window.location.search).get('page')
-    if (wanted && PAGES.includes(wanted)) {
-      window.history.replaceState(null, '', window.location.pathname)
-      return wanted
-    }
+    if (wanted && PAGES.includes(wanted)) startPage = wanted
+    if (wanted) window.history.replaceState(null, '', window.location.pathname)
   } catch {
     // fall through
   }
-  return 'today'
+  return startPage
 }
 
 export default function App() {

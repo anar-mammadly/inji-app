@@ -145,3 +145,20 @@ $$;
 
 revoke all on function public.rotate_status_token() from public, anon;
 grant execute on function public.rotate_status_token() to authenticated;
+
+-- ── What the coach learned in the intake interview, per habit / learning path ──
+create table if not exists public.coach_profiles (
+  user_id uuid not null references auth.users(id) on delete cascade,
+  subject text not null,         -- 'habit:<id>' | 'learning:<id>'
+  summary text not null,
+  updated_at timestamptz not null default now(),
+  primary key (user_id, subject)
+);
+alter table public.coach_profiles enable row level security;
+
+drop policy if exists "own coach profiles: read" on public.coach_profiles;
+create policy "own coach profiles: read" on public.coach_profiles
+  for select using (auth.uid() = user_id);
+drop policy if exists "own coach profiles: reset" on public.coach_profiles;
+create policy "own coach profiles: reset" on public.coach_profiles
+  for delete using (auth.uid() = user_id);

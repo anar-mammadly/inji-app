@@ -1,15 +1,34 @@
 // The coach's AI, for the signed-in user.
 //   POST { mode: 'chat', thread: 'habit:<id>' | 'learning:<id>' | 'coach', message }
-//        → { reply }   (both turns are saved in ai_messages)
+//        → { reply, profile, intake }   (both turns are saved in ai_messages)
+//   POST { mode: 'start', thread }  → the coach opens the intake interview
+//
+// A habit / learning thread starts with an intake: until the coach has a
+// profile (coach_profiles) it asks about the starting point (weight, height,
+// diet… / level, goal…). Its last intake message carries a "PROFILE:" line,
+// which is stored and from then on fed into every chat, reminder and report.
 //   POST { mode: 'consequence', title, kind, note? } → { text }
 import { adminClient, cors, json, readJson, requireUser, loadUserData } from '../_shared/http.ts'
 import { generate, cleanLine } from '../_shared/gemini.ts'
-import { consequencePrompt, describeItem, langOf, persona, type Tone } from '../_shared/coach.ts'
+import { consequencePrompt, describeItem, intakePrompt, langOf, persona, splitProfile, type Tone } from '../_shared/coach.ts'
 import { addDaysISO, buildAgenda, habitEntry, normalizeDiscipline, normalizeSchedule, normalizeLearningTarget } from '../_shared/discipline.js'
 
 const HOURLY_LIMIT = 60
 const HISTORY_TURNS = 20
 const MAX_MESSAGE = 2000
+
+function subjectOf(state: Record<string, any>, thread: string) {
+  const [kind, id] = thread.split(/:(.*)/s)
+  if (kind === 'habit') {
+    const h = (state.habits || []).find((x: any) => x.id === id)
+    return h ? { kind, title: h.name as string } : null
+  }
+  if (kind === 'learning') {
+    const g = (state.learningGoals || []).find((x: any) => x.id === id)
+    return g ? { kind, title: g.title as string } : null
+  }
+  return null
+}
 
 function threadContext(state: Record<string, any>, thread: string, lang: 'az' | 'en') {
   const agenda = buildAgenda(state, new Date())
@@ -77,12 +96,18 @@ Deno.serve(async (req) => {
     return json({ text: cleanLine(text, 600) })
   }
 
-  if (body.mode === 'chat') {
+  if (body.mode === 'chat' || body.mode === 'start') {
     const thread = String(body.thread || 'coach').slice(0, 120)
-    const message = String(body.message || '').trim().slice(0, MAX_MESSAGE)
-    if (!message) return json({ error: 'message required' }, 400)
+    const opening = body.mode === 'start'
+    const message = opening ? '' : String(body.message || '').trim().slice(0, MAX_MESSAGE)
+    if (!opening && !message) return json({ error: 'message required' }, 400)
     const context = threadContext(state, thread, lang)
     if (context === null) return json({ error: 'unknown thread' }, 404)
+    const subject = subjectOf(state, thread)
+
+    const { data: prof } = await admin.from('coach_profiles').select('summary').eq('user_id', user.id).eq('subject', thread).maybeSingle()
+    const profile: string | null = prof?.summary || null
+    const intake = !!subject && !profile
 
     const { data: history } = await admin
       .from('ai_messages')
@@ -93,20 +118,36 @@ Deno.serve(async (req) => {
       .limit(HISTORY_TURNS)
 
     const turns = [...(history || [])].reverse().map((m: any) => ({ role: m.role, text: m.content }))
-    turns.push({ role: 'user', text: message })
+    // the model needs a user turn to answer; the opener's is not stored
+    turns.push({ role: 'user', text: opening ? (lang === 'az' ? 'Başlayaq.' : "Let's start.") : message })
 
-    const guide =
-      lang === 'az'
-        ? 'Bu söhbətdir: istifadəçi sənə gördüyü işi danışır və ya sual verir. 2-6 cümlə ilə cavab ver. Qeyd etdiyi işi qiymətləndir, zəif yerini tap, növbəti dəfə üçün konkret təklif ver. Edilməyən gün varsa, tənqid et.'
-        : 'This is a chat: the user reports what they did or asks something. Reply in 2-6 sentences. Assess what they logged, find the weak spot, give one concrete suggestion for next time. If days were skipped, criticise it.'
-    const reply = await generate({ system: `${persona(lang, tone)}\n\n${guide}\n\n${context}`, turns: turns as any })
-    if (!reply) return json({ error: 'ai_unavailable' }, 503)
+    let guide: string
+    if (intake) guide = intakePrompt(lang, subject!.kind, subject!.title)
+    else {
+      guide =
+        lang === 'az'
+          ? 'Bu söhbətdir. 1-2 cümlə ilə cavab ver: qeyd etdiyini qiymətləndir, zəif yeri və etməsə nə olacağını de. Sual veribsə, qısa cavab ver.'
+          : 'This is a chat. Reply in 1-2 sentences: judge what they logged, name the weak spot and what happens if they skip. If they asked something, answer briefly.'
+      if (profile) guide += `\n${lang === 'az' ? 'İstifadəçi haqqında bildiklərin' : 'What you know about the user'}: ${profile}`
+    }
 
-    await admin.from('ai_messages').insert([
-      { user_id: user.id, thread, role: 'user', content: message },
-      { user_id: user.id, thread, role: 'model', content: reply },
-    ])
-    return json({ reply })
+    const raw = await generate({ system: `${persona(lang, tone)}\n\n${guide}\n\n${context}`, turns: turns as any })
+    if (!raw) return json({ error: 'ai_unavailable' }, 503)
+    const { text, profile: learned } = splitProfile(raw)
+    const reply = text || (lang === 'az' ? 'Yadda saxladım. İndi işə başla.' : 'Noted. Now get to work.')
+
+    if (learned && subject) {
+      await admin.from('coach_profiles').upsert(
+        { user_id: user.id, subject: thread, summary: learned, updated_at: new Date().toISOString() },
+        { onConflict: 'user_id,subject' },
+      )
+    }
+    const rows = [{ user_id: user.id, thread, role: 'model', content: reply }]
+    if (!opening) rows.unshift({ user_id: user.id, thread, role: 'user', content: message })
+    const { error: saveError } = await admin.from('ai_messages').insert(rows)
+    if (saveError) console.error('ai_messages insert', saveError.message)
+
+    return json({ reply, profile: learned || profile, intake: intake && !learned })
   }
 
   return json({ error: 'unknown mode' }, 400)

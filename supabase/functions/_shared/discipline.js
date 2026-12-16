@@ -199,7 +199,9 @@ export function buildAgenda(state, now = new Date()) {
 
   function push(item) {
     const deadlineMin = item.deadlineMin ?? (item.time ? hmToMinutes(item.time) : untimed)
-    items.push({ critical: false, detail: null, ...item, deadlineMin, late: !item.done && clock.minutes >= deadlineMin })
+    // a flexible habit ("3 times a week") with days to spare is never late today
+    const flexible = item.kind === 'habit' && !item.critical
+    items.push({ critical: false, detail: null, ...item, deadlineMin, late: !item.done && !flexible && clock.minutes >= deadlineMin })
   }
 
   // board tasks with a due date: today's, and earlier ones never finished

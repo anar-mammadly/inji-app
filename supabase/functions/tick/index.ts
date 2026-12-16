@@ -98,12 +98,21 @@ async function processUser(admin: Admin, userId: string, now: Date, dryRun: bool
 
   const result: Record<string, unknown> = { userId, day, nowMin, quiet, budget }
 
+  // what the intake interviews learned (weight, level, goal…) sharpens every message
+  const { data: profileRows } = await admin.from('coach_profiles').select('subject, summary').eq('user_id', userId)
+  const profiles = new Map((profileRows || []).map((r: { subject: string; summary: string }) => [r.subject, r.summary]))
+  for (const item of agenda.items as any[]) item.profile = profiles.get(item.key) || null
+
   // ── evening report ──
   const eveningMin = hmToMinutes(settings.eveningTime)!
   if (nowMin >= eveningMin && !logs.has('evening')) {
     const summary = daySummary(state, now)
-    const ai = await generate({ system: persona(lang, tone), turns: [{ role: 'user', text: eveningPrompt(lang, summary as any) }] })
-    const text = ai ? ai.trim() : fallbackEvening(lang, summary.done.length, summary.missed as any)
+    const withProfile = (list: any[]) => list.map((i) => ({ ...i, profile: profiles.get(i.key) || null }))
+    const ai = await generate({
+      system: persona(lang, tone),
+      turns: [{ role: 'user', text: eveningPrompt(lang, { ...summary, done: withProfile(summary.done), missed: withProfile(summary.missed) } as any) }],
+    })
+    const text = ai ? cleanLine(ai, 400) : fallbackEvening(lang, summary.done.length, summary.missed as any)
     if (!dryRun) {
       await admin.from('daily_reports').upsert(
         {
@@ -123,7 +132,7 @@ async function processUser(admin: Admin, userId: string, now: Date, dryRun: bool
         ? `${summary.done.length} edildi, ${summary.missed.length} edilmədi. `
         : `${summary.done.length} done, ${summary.missed.length} skipped. `
     if (!quiet && budget > 0) {
-      result.evening = await deliver(admin, userId, { kind: 'evening', title: TITLES[lang].evening, body: cleanLine(head + text, 230), tag: 'inji-evening' }, dryRun)
+      result.evening = await deliver(admin, userId, { kind: 'evening', title: TITLES[lang].evening, body: cleanLine(head + text, 260), tag: 'inji-evening' }, dryRun)
     } else result.evening = 'saved, not pushed'
     return result
   }

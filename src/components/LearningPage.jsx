@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { useCoachProfiles } from '../hooks/useCoachProfiles'
 import { Plus } from 'lucide-react'
 import { todayISO } from '../utils/day'
 import { useTranslation } from '../i18n/LanguageContext'
@@ -143,6 +144,8 @@ export default function LearningPage({
   signedIn,
 }) {
   const { t } = useTranslation()
+  const { profiles, setProfile } = useCoachProfiles(signedIn)
+  const [justAdded, setJustAdded] = useState(null)
   const [isJournal, setIsJournal] = useState(false)
   const [activeSub, setActiveSub] = useState('books')
   const [adding, setAdding] = useState(false)
@@ -210,7 +213,7 @@ export default function LearningPage({
               <AddGoalForm
                 initialSubCategory={activeSub}
                 onAdd={(data) => {
-                  onAddGoal(data)
+                  setJustAdded(onAddGoal(data))
                   setActiveSub(data.subCategory) // show the tab the new goal landed in
                   setAdding(false)
                 }}
@@ -245,6 +248,9 @@ export default function LearningPage({
                   onLog={onLogLearning}
                   onUpdateGoal={onUpdateGoal}
                   signedIn={signedIn}
+                  profile={profiles[`learning:${goal.id}`] || null}
+                  onProfileChange={(summary) => setProfile(`learning:${goal.id}`, summary)}
+                  autoChat={justAdded === goal.id}
                 />
               ))}
             </div>

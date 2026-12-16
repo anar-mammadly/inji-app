@@ -107,7 +107,7 @@ const TaskCard = forwardRef(function TaskCard({ task, onStart, onBack, onComplet
             {task.dueAt && !overlay && (
               <button
                 onClick={() => onDetails?.(task)}
-                className={`inline-flex items-center gap-1 h-6 px-2 rounded-full text-[11px] font-extrabold tabular-nums ${
+                className={`inline-flex items-center gap-1 h-6 px-2 rounded-full text-[11px] font-extrabold tabular-nums whitespace-nowrap ${
                   !isDone && Date.parse(task.dueAt) < Date.now() ? 'bg-pomSoft text-coralInk' : 'bg-surfaceAlt text-textSecondary'
                 }`}
               >
@@ -119,7 +119,7 @@ const TaskCard = forwardRef(function TaskCard({ task, onStart, onBack, onComplet
             {task.col === 'todo' && (
               <button
                 onClick={() => onStart(task.id)}
-                className="press h-7 px-3 rounded-xl bg-blue text-onBlue text-[12px] font-extrabold shadow-[0_3px_0_#0E8FCE]"
+                className="press whitespace-nowrap h-7 px-3 rounded-xl bg-blue text-onBlue text-[12px] font-extrabold shadow-[0_3px_0_#0E8FCE]"
               >
                 {t('start')}
               </button>
@@ -128,41 +128,43 @@ const TaskCard = forwardRef(function TaskCard({ task, onStart, onBack, onComplet
               <>
                 <button
                   onClick={() => onComplete(task)}
-                  className="press h-7 px-3 rounded-xl bg-accent text-onAccent text-[12px] font-extrabold shadow-[0_3px_0_#46A302]"
+                  className="press whitespace-nowrap h-7 px-3 rounded-xl bg-accent text-onAccent text-[12px] font-extrabold shadow-[0_3px_0_#46A302]"
                 >
                   {t('doneAction')}
                 </button>
-                <button onClick={() => onBack(task.id)} className="h-7 px-1.5 text-[12px] font-extrabold text-textMuted hover:text-textSecondary">
+                <button onClick={() => onBack(task.id)} className="h-7 px-1.5 text-[12px] font-extrabold text-textMuted hover:text-textSecondary whitespace-nowrap">
                   {t('back')}
                 </button>
               </>
             )}
+            <span className="ml-auto flex items-center -mr-1">
+                {!isDone && !editing && onDetails && (
+                  <button
+                    onClick={() => onDetails(task)}
+                    className="hit flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-textMuted transition-colors hover:bg-surfaceAlt hover:text-textSecondary"
+                    aria-label={t('taskDetails')}
+                    title={t('taskDetails')}
+                  >
+                    <AlarmClock size={14} strokeWidth={2.5} />
+                  </button>
+                )}
+                {!isDone && !editing && (
+                  <button
+                    onClick={() => {
+                      setEditValue(task.name)
+                      setEditing(true)
+                    }}
+                    className="hit flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-textMuted transition-colors hover:bg-surfaceAlt hover:text-textSecondary"
+                    aria-label={t('edit')}
+                  >
+                    <Pencil size={13} strokeWidth={2.5} />
+                  </button>
+                )}
+            </span>
           </div>
         </div>
 
         <div className="flex items-center shrink-0 -mr-1 -mt-1">
-          {!isDone && !editing && onDetails && (
-            <button
-              onClick={() => onDetails(task)}
-              className="hit flex h-7 w-7 items-center justify-center rounded-lg text-textMuted transition-colors hover:bg-surfaceAlt hover:text-textSecondary"
-              aria-label={t('taskDetails')}
-              title={t('taskDetails')}
-            >
-              <AlarmClock size={14} strokeWidth={2.5} />
-            </button>
-          )}
-          {!isDone && !editing && (
-            <button
-              onClick={() => {
-                setEditValue(task.name)
-                setEditing(true)
-              }}
-              className="hit flex h-7 w-7 items-center justify-center rounded-lg text-textMuted transition-colors hover:bg-surfaceAlt hover:text-textSecondary"
-              aria-label={t('edit')}
-            >
-              <Pencil size={13} strokeWidth={2.5} />
-            </button>
-          )}
           <button
             onClick={() => onDelete(task.id)}
             className="hit flex h-7 w-7 items-center justify-center rounded-lg text-textMuted transition-colors hover:bg-pomSoft hover:text-coralInk"

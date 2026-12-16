@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef } from 'react'
+import { createPortal } from 'react-dom'
 import { AnimatePresence, motion } from 'framer-motion'
 import { X } from 'lucide-react'
 import { useTranslation } from '../../i18n/LanguageContext'
@@ -72,7 +73,9 @@ export default function Modal({ open, onClose, title, children }) {
     }
   }, [open])
 
-  return (
+  // Rendered at the end of <body>: inside the page, an ancestor with a
+  // transform (page animations) would trap it under the mobile tab bar.
+  return createPortal(
     <AnimatePresence>
       {open && (
         <div className="fixed inset-0 z-[100] flex items-end sm:items-center justify-center sm:p-6">
@@ -116,6 +119,7 @@ export default function Modal({ open, onClose, title, children }) {
           </motion.div>
         </div>
       )}
-    </AnimatePresence>
+    </AnimatePresence>,
+    document.body,
   )
 }
