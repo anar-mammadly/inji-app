@@ -60,6 +60,8 @@ rm ~/inji-secrets.env
 supabase functions deploy --project-ref glaldhexbsgldpseuywe
 ```
 
+Avtomatik: repoya `SUPABASE_ACCESS_TOKEN` secret-i əlavə olunubsa (Settings → Secrets and variables → Actions), `.github/workflows/deploy-functions.yml` funksiyaları `main`-də `supabase/functions/` dəyişəndə özü deploy edir. Əl ilə: Actions → Deploy Supabase functions → Run workflow.
+
 | Funksiya | Kim çağırır | Nə edir |
 |---|---|---|
 | `push`   | tətbiq | VAPID public key-i qaytarır, test push göndərir |
