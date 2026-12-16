@@ -151,3 +151,15 @@ describe('data migration', () => {
     expect(s.discipline.tone).toBe('strict')
   })
 })
+
+describe('robustness', () => {
+  it('a learning goal without a title does not break the agenda', () => {
+    const state = {
+      learningGoals: [{ id: 'l1', target: { minutes: 10, period: 'day' } }],
+      tasks: [{ id: 't1', name: 'A', col: 'todo', dueAt: '2026-12-16T05:00:00.000Z' }],
+    }
+    const agenda = buildAgenda(state, new Date('2026-12-16T10:00:00.000Z'))
+    expect(agenda.items.map((i) => i.key).sort()).toEqual(['learning:l1', 'task:t1'])
+    expect(agenda.items.find((i) => i.kind === 'learning').title).toBe('—')
+  })
+})

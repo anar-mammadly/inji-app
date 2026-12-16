@@ -201,7 +201,10 @@ export function buildAgenda(state, now = new Date()) {
     const deadlineMin = item.deadlineMin ?? (item.time ? hmToMinutes(item.time) : untimed)
     // a flexible habit ("3 times a week") with days to spare is never late today
     const flexible = item.kind === 'habit' && !item.critical
-    items.push({ critical: false, detail: null, ...item, deadlineMin, late: !item.done && !flexible && clock.minutes >= deadlineMin })
+    // a title can be missing in hand-edited or very old data: never let one
+    // bad item take the whole agenda (and the lock API) down
+    const title = String(item.title ?? '').trim() || '—'
+    items.push({ critical: false, detail: null, ...item, title, deadlineMin, late: !item.done && !flexible && clock.minutes >= deadlineMin })
   }
 
   // board tasks with a due date: today's, and earlier ones never finished
