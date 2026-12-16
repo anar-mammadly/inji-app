@@ -27,7 +27,7 @@ export function usePlanStore(state, setState) {
       ...s,
       planDays: (s.planDays || []).map((d) =>
         d.id === dayId
-          ? { ...d, todos: (d.todos || []).map((t) => (t.id === todoId ? { ...t, done: !t.done } : t)) }
+          ? { ...d, todos: (d.todos || []).map((t) => (t.id === todoId ? { ...t, done: !t.done, doneOn: t.done ? null : todayISO() } : t)) }
           : d,
       ),
     }))
