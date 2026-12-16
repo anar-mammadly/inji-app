@@ -34,6 +34,8 @@ export function vapidPublicKey() {
 
 export const sendTestPush = () => call('push', { action: 'test' })
 
+export const registerPushSubscription = (sub) => call('push', { action: 'subscribe', ...sub })
+
 export const askCoach = (thread, message, lang) => call('ai', { mode: 'chat', thread, message, lang })
 
 export const askConsequence = ({ title, kind = 'task', note = '', lang }) => call('ai', { mode: 'consequence', title, kind, note, lang })
