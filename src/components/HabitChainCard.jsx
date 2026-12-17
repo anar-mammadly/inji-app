@@ -159,12 +159,15 @@ function WeightPanel({ weightLog, today, color, onOpen }) {
     <button onClick={onOpen} className="flex items-center gap-3 rounded-2xl border-2 border-border px-3 py-2 text-left hover:border-borderStrong">
       <Weight size={18} strokeWidth={2.6} className="shrink-0 text-textSecondary" />
       <span className="flex-1 min-w-0">
-        <span className="block text-[15px] font-extrabold text-textPrimary tabular-nums">
-          {trend.latest.kg} {t('kg')}
+        <span className="flex flex-wrap items-baseline gap-x-1.5 tabular-nums">
+          <span className="text-[15px] font-extrabold text-textPrimary whitespace-nowrap">
+            {trend.latest.kg} {t('kg')}
+          </span>
           {change != null && change !== 0 && (
-            <span className="ml-1.5 text-[12px] font-extrabold text-textMuted">
+            <span className="text-[12px] font-extrabold whitespace-nowrap text-textSecondary">
               {change > 0 ? '+' : ''}
-              {change} {t('kg')} {trend.change14 != null ? t('weightIn2Weeks') : t('weightSinceStart')}
+              {change} {t('kg')}
+              <span className="font-bold text-textMuted"> · {trend.change14 != null ? t('weightIn2Weeks') : t('weightSinceStart')}</span>
             </span>
           )}
         </span>
@@ -246,7 +249,7 @@ export default function HabitChainCard({
         </div>
 
         <div className="flex-1 min-w-0">
-          <h2 className="text-[17px] leading-8 font-extrabold text-textPrimary truncate">{displayName}</h2>
+          <h2 className="text-[17px] leading-6 py-1 font-extrabold text-textPrimary line-clamp-2 break-words [overflow-wrap:anywhere]" title={displayName}>{displayName}</h2>
           <div className="mt-0.5 flex flex-wrap items-center gap-1.5">
             <span className={chipClass} style={{ background: tint(color), color: '#3C3C3C' }}>
               <CalendarCheck size={12} strokeWidth={2.6} /> {scheduleLabel(t, schedule)}

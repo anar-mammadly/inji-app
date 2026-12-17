@@ -26,7 +26,7 @@ export default function BoardSwitcher({ boards, activeBoardId, onSelect, onAddBo
 
   return (
     <div className="-mx-4 px-4 sm:mx-0 sm:px-0 overflow-x-auto no-scrollbar">
-      <div role="tablist" className="flex items-center gap-2 w-max pb-1">
+      <div role="tablist" className="flex items-center gap-2 w-max pt-2 pb-1">
         {boards.map((board, i) => {
           const active = board.id === activeBoardId
           const { c, d, ink } = BOARD_COLORS[i % BOARD_COLORS.length]
@@ -36,7 +36,7 @@ export default function BoardSwitcher({ boards, activeBoardId, onSelect, onAddBo
                 role="tab"
                 aria-selected={active}
                 onClick={() => onSelect(board.id)}
-                className="press h-10 px-4 rounded-2xl text-[14px] font-extrabold whitespace-nowrap border-2"
+                className="press h-10 max-w-[220px] truncate px-4 rounded-2xl text-[14px] font-extrabold whitespace-nowrap border-2"
                 style={
                   active
                     ? { background: c, color: readableOn(c), borderColor: c, boxShadow: `0 4px 0 ${d}` }
