@@ -8,14 +8,19 @@
 // diet… / level, goal…). Its last intake message carries a "PROFILE:" line,
 // which is stored and from then on fed into every chat, reminder and report.
 //   POST { mode: 'consequence', title, kind, note? } → { text }
+//
+// thread 'quiz:<goalId>:<date>' is the daily mini-test on a learning path's
+// recent notes: 3 questions, one per message; the last reply carries a
+// "SCORE: n/3" line, returned as { quiz: { score, total } }.
 import { adminClient, cors, json, readJson, requireUser, loadUserData } from '../_shared/http.ts'
 import { generate, cleanLine } from '../_shared/gemini.ts'
-import { consequencePrompt, describeItem, intakePrompt, langOf, persona, splitProfile, type Tone } from '../_shared/coach.ts'
-import { addDaysISO, buildAgenda, detectLang, habitEntry, normalizeDiscipline, normalizeSchedule, normalizeLearningTarget } from '../_shared/discipline.js'
+import { consequencePrompt, describeItem, examinerPersona, intakePrompt, langOf, parseQuizReply, persona, quizCheck, quizPrompt, sameAnswer, splitProfile, type Tone } from '../_shared/coach.ts'
+import { addDaysISO, buildAgenda, detectLang, habitEntry, quizNotes, tracksWeight, weightTrend, normalizeDiscipline, normalizeSchedule, normalizeLearningTarget } from '../_shared/discipline.js'
 
 const HOURLY_LIMIT = 60
 const HISTORY_TURNS = 20
 const MAX_MESSAGE = 2000
+const QUIZ_QUESTIONS = 3
 
 function subjectOf(state: Record<string, any>, thread: string) {
   const [kind, id] = thread.split(/:(.*)/s)
@@ -50,6 +55,21 @@ function threadContext(state: Record<string, any>, thread: string, lang: 'az' | 
       if (e) days.push(`${d}: ✓${e.minutes ? ` ${e.minutes}min` : ''}${e.option ? ` ${e.option}` : ''}${e.note ? ` — ${e.note}` : ''}`)
     }
     lines.push((lang === 'az' ? 'Son 4 həftənin qeydləri:\n' : 'Log of the last 4 weeks:\n') + (days.join('\n') || '-'))
+    if (tracksWeight(habit)) {
+      const trend = weightTrend(state.weightLog, today)
+      lines.push(
+        trend
+          ? (lang === 'az' ? 'Çəki qeydləri: ' : 'Weigh-ins: ') + trend.entries.map((e: any) => `${e.date} ${e.kg}kg`).join(', ') +
+            (trend.due ? (lang === 'az' ? ` (${trend.daysSinceLast} gündür çəkilməyib)` : ` (not weighed for ${trend.daysSinceLast} days)`) : '')
+          : lang === 'az' ? 'Çəki hələ qeyd edilməyib.' : 'No weigh-ins yet.',
+      )
+    }
+  } else if (kind === 'quiz') {
+    const goalId = String(id || '').replace(/:\d{4}-\d{2}-\d{2}$/, '')
+    const goal = (state.learningGoals || []).find((g: any) => g.id === goalId)
+    if (!goal) return null
+    lines.push(lang === 'az' ? `Mövzu: "${goal.title}" üzrə mini-test.` : `Topic: mini-test on "${goal.title}".`)
+    return lines.join('\n')
   } else if (kind === 'learning') {
     const goal = (state.learningGoals || []).find((g: any) => g.id === id)
     if (!goal) return null
@@ -60,6 +80,8 @@ function threadContext(state: Record<string, any>, thread: string, lang: 'az' | 
       .filter((e: any) => e.goalId === id && e.date >= addDaysISO(today, -27))
       .map((e: any) => `${e.date}: ${e.minutes || 0}min — ${String(e.text || '').slice(0, 300)}`)
     lines.push((lang === 'az' ? 'Son 4 həftədə öyrəndikləri:\n' : 'What they learned in the last 4 weeks:\n') + (entries.join('\n') || '-'))
+    const quizzes = (goal.quizzes || []).slice(-5).map((q: any) => `${q.date} ${q.score}/${q.total}`)
+    if (quizzes.length) lines.push((lang === 'az' ? 'Mini-test nəticələri: ' : 'Mini-test results: ') + quizzes.join(', '))
   }
 
   lines.push((lang === 'az' ? `Bu gün (${today}) öhdəliklər:\n` : `Today's (${today}) commitments:\n`) +
@@ -85,7 +107,8 @@ Deno.serve(async (req) => {
   // language the user just wrote in wins over both
   const asked = body.lang === 'en' || body.lang === 'az' ? (body.lang as 'az' | 'en') : null
   let lang: 'az' | 'en' = settings.coachLang || asked || langOf(settings)
-  if (body.mode === 'chat') lang = (detectLang(body.message) as 'az' | 'en' | null) || lang
+  // (not in a mini-test: answers like "went" are not the language they speak)
+  if (body.mode === 'chat' && !String(body.thread || '').startsWith('quiz:')) lang = (detectLang(body.message) as 'az' | 'en' | null) || lang
   const tone = settings.tone as Tone
 
   if (body.mode === 'consequence') {
@@ -108,25 +131,52 @@ Deno.serve(async (req) => {
     const context = threadContext(state, thread, lang)
     if (context === null) return json({ error: 'unknown thread' }, 404)
     const subject = subjectOf(state, thread)
+    // a quiz thread: 'quiz:<goalId>:<YYYY-MM-DD>' — the goal's profile (level…) still applies
+    const quizGoalId = thread.startsWith('quiz:') ? thread.slice(5).replace(/:\d{4}-\d{2}-\d{2}$/, '') : null
+    const quizGoal = quizGoalId ? (state.learningGoals || []).find((g: any) => g.id === quizGoalId) : null
+    const notes = quizGoal ? quizNotes(state.journalEntries, quizGoal.id, buildAgenda(state, new Date()).today) : []
+    if (quizGoalId && !notes.length) return json({ error: 'no_notes' }, 400)
 
-    const { data: prof } = await admin.from('coach_profiles').select('summary').eq('user_id', user.id).eq('subject', thread).maybeSingle()
+    const { data: prof } = await admin
+      .from('coach_profiles')
+      .select('summary')
+      .eq('user_id', user.id)
+      .eq('subject', quizGoal ? `learning:${quizGoal.id}` : thread)
+      .maybeSingle()
     const profile: string | null = prof?.summary || null
     const intake = !!subject && !profile
 
     const { data: history } = await admin
       .from('ai_messages')
-      .select('role, content')
+      .select('role, content, meta')
       .eq('user_id', user.id)
       .eq('thread', thread)
       .order('created_at', { ascending: false })
       .limit(HISTORY_TURNS)
 
-    const turns = [...(history || [])].reverse().map((m: any) => ({ role: m.role, text: m.content }))
+    const past = [...(history || [])].reverse()
+    const turns = past.map((m: any) => ({ role: m.role, text: m.content }))
+
+    // mini-test bookkeeping: answers checked so far and the expected answer
+    // to the question now on the table
+    const graded = past.filter((m: any) => m.role === 'model' && m.meta?.result)
+    const rights = graded.filter((m: any) => m.meta.result === 'RIGHT').length
+    const expected: string | null = [...past].reverse().find((m: any) => m.role === 'model')?.meta?.answer || null
+    if (quizGoal && graded.length >= QUIZ_QUESTIONS) {
+      const done = lang === 'az' ? 'Bugünkü test bitib. Sabah yenisi olacaq.' : "Today's test is over. A new one tomorrow."
+      return json({ reply: done, quiz: { score: rights, total: QUIZ_QUESTIONS }, lang })
+    }
+    const exact = !!quizGoal && !opening && sameAnswer(expected, message)
+    const lastAnswer = !!quizGoal && !opening && graded.length + 1 >= QUIZ_QUESTIONS
     // the model needs a user turn to answer; the opener's is not stored
     turns.push({ role: 'user', text: opening ? (lang === 'az' ? 'Başlayaq.' : "Let's start.") : message })
 
     let guide: string
-    if (intake) guide = intakePrompt(lang, subject!.kind, subject!.title)
+    if (quizGoal) {
+      guide = quizPrompt(lang, quizGoal.title, notes)
+      if (profile) guide += `\n${lang === 'az' ? 'Səviyyəsi haqqında bildiklərin' : 'What you know about their level'}: ${profile}`
+      if (!opening) guide += `\n\n${quizCheck(lang, expected, message, exact, lastAnswer, graded.length + 2, rights)}`
+    } else if (intake) guide = intakePrompt(lang, subject!.kind, subject!.title)
     else {
       guide =
         lang === 'az'
@@ -135,9 +185,35 @@ Deno.serve(async (req) => {
       if (profile) guide += `\n${lang === 'az' ? 'İstifadəçi haqqında bildiklərin' : 'What you know about the user'}: ${profile}`
     }
 
-    const raw = await generate({ system: `${persona(lang, tone)}\n\n${guide}\n\n${context}`, turns: turns as any })
+    // grading a test must be exact, not creative
+    // grading a test must be exact, not creative
+    const system = `${quizGoal ? examinerPersona(lang) : persona(lang, tone)}\n\n${guide}\n\n${context}`
+    let raw = await generate({ system, turns: turns as any, temperature: quizGoal ? 0.2 : 0.9 })
+    // a test turn must carry the next question (and its hidden answer): ask once more if it did not
+    if (raw && quizGoal && !lastAnswer && !parseQuizReply(raw).answer) {
+      const again = await generate({
+        system: `${system}\n\n${lang === 'az' ? 'DİQQƏT: cavabında növbəti sual və ANSWER sətri yoxdur. Onları mütləq yaz.' : 'ATTENTION: your reply lacked the next question and its ANSWER line. You must include them.'}`,
+        turns: turns as any,
+        temperature: 0.2,
+      })
+      if (again && parseQuizReply(again).answer) raw = again
+    }
     if (!raw) return json({ error: 'ai_unavailable' }, 503)
-    const { text, profile: learned } = splitProfile(raw)
+    const split = splitProfile(raw)
+    const learned = quizGoal ? null : split.profile
+    let text = split.text
+    let meta: Record<string, unknown> | null = null
+    let score: { score: number; total: number } | null = null
+    if (quizGoal) {
+      const q = parseQuizReply(split.text)
+      text = q.text
+      // an exact match is right whatever the model says; otherwise its verdict
+      const result = opening ? null : exact ? 'RIGHT' : q.result || 'WRONG'
+      // the model contradicted the check: its first sentence was the wrong verdict
+      if (exact && q.result === 'WRONG') text = text.replace(/^[^.!?\n]*[.!?]\s*/, lang === 'az' ? 'Düzdür. ' : 'Right. ')
+      meta = { answer: lastAnswer ? null : q.answer, result }
+      if (result && graded.length + 1 >= QUIZ_QUESTIONS) score = { score: rights + (result === 'RIGHT' ? 1 : 0), total: QUIZ_QUESTIONS }
+    }
     const reply = text || (lang === 'az' ? 'Yadda saxladım. İndi işə başla.' : 'Noted. Now get to work.')
 
     if (learned && subject) {
@@ -146,12 +222,12 @@ Deno.serve(async (req) => {
         { onConflict: 'user_id,subject' },
       )
     }
-    const rows = [{ user_id: user.id, thread, role: 'model', content: reply }]
+    const rows: Record<string, unknown>[] = [{ user_id: user.id, thread, role: 'model', content: reply, meta }]
     if (!opening) rows.unshift({ user_id: user.id, thread, role: 'user', content: message })
     const { error: saveError } = await admin.from('ai_messages').insert(rows)
     if (saveError) console.error('ai_messages insert', saveError.message)
 
-    return json({ reply, profile: learned || profile, intake: intake && !learned, lang })
+    return json({ reply, profile: quizGoal ? null : learned || profile, intake: !quizGoal && intake && !learned, lang, quiz: score })
   }
 
   return json({ error: 'unknown mode' }, 400)

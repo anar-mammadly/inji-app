@@ -50,10 +50,11 @@ function Route({ progress, total, label }) {
 }
 
 // `timer` is the object from usePomodoroStore.
-export default function PomodoroTimer({ timer, tasks = [], onCancel, footer = null }) {
+export default function PomodoroTimer({ timer, tasks = [], learningGoals = [], onCancel, footer = null }) {
   const { t } = useTranslation()
   const [, forceTick] = useState(0)
-  const [taskId, setTaskId] = useState('')
+  // '' | 'task:<id>' | 'goal:<id>' — what the next focus block is for
+  const [link, setLink] = useState('')
   const [settingsOpen, setSettingsOpen] = useState(false)
 
   const { activeSession: session, settings, run } = timer
@@ -100,6 +101,8 @@ export default function PomodoroTimer({ timer, tasks = [], onCancel, footer = nu
     : t('focusRunIdle', { total: settings.blocks, focus: settings.focusMin })
 
   const linkedTask = session?.taskId ? tasks.find((tsk) => tsk.id === session.taskId) : null
+  const linkedGoal = session?.goalId ? learningGoals.find((g) => g.id === session.goalId) : null
+  const linkedLabel = linkedTask ? linkedTask.name : linkedGoal ? `📖 ${linkedGoal.title}` : null
   const hasFocusProgress = mode === 'focus' && session && left < planned
 
   return (
@@ -167,32 +170,52 @@ export default function PomodoroTimer({ timer, tasks = [], onCancel, footer = nu
         </div>
       </div>
 
-      {linkedTask && (
-        <div className="max-w-full -mt-1 text-[13px] font-semibold text-textSecondary truncate" title={linkedTask.name}>
-          {linkedTask.name}
+      {linkedLabel && (
+        <div className="max-w-full -mt-1 text-[13px] font-semibold text-textSecondary truncate" title={linkedLabel}>
+          {linkedLabel}
         </div>
       )}
 
-      {!session && tasks.length > 0 && (
+      {!session && (tasks.length > 0 || learningGoals.length > 0) && (
         <select
-          value={taskId}
-          onChange={(e) => setTaskId(e.target.value)}
+          value={link}
+          onChange={(e) => setLink(e.target.value)}
           aria-label={t('pomodoroNoTask')}
           className="w-full h-10 px-3 rounded-xl border-2 border-border bg-white text-[13px] font-bold text-textSecondary outline-none focus:border-blue"
         >
           <option value="">{t('pomodoroNoTask')}</option>
-          {tasks.map((task) => (
-            <option key={task.id} value={task.id}>
-              {task.name}
-            </option>
-          ))}
+          {tasks.length > 0 && (
+            <optgroup label={t('pomodoroTasksGroup')}>
+              {tasks.map((task) => (
+                <option key={task.id} value={`task:${task.id}`}>
+                  {task.name}
+                </option>
+              ))}
+            </optgroup>
+          )}
+          {learningGoals.length > 0 && (
+            <optgroup label={t('pomodoroLearningGroup')}>
+              {learningGoals.map((g) => (
+                <option key={g.id} value={`goal:${g.id}`}>
+                  {g.title}
+                </option>
+              ))}
+            </optgroup>
+          )}
         </select>
       )}
 
       {/* one main action at every moment: start → stand up → start again */}
       <div className="w-full grid grid-cols-2 gap-2.5">
         {!session ? (
-          <Button onClick={() => timer.startSession(taskId || null)} className="col-span-2 w-full">
+          <Button
+            onClick={() =>
+              timer.startSession(
+                link.startsWith('task:') ? { taskId: link.slice(5) } : link.startsWith('goal:') ? { goalId: link.slice(5) } : null,
+              )
+            }
+            className="col-span-2 w-full"
+          >
             {t('pomodoroStart')}
           </Button>
         ) : mode === 'break' ? (

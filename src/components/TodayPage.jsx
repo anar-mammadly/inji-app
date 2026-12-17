@@ -11,6 +11,7 @@ import {
   MessageCircle,
   Settings2,
   SquareKanban,
+  ChartColumn,
 } from 'lucide-react'
 import Page from './ui/Page'
 import PageHeader from './ui/PageHeader'
@@ -25,7 +26,7 @@ import LearningLogModal from './coach/LearningLogModal'
 import { PearlIcon } from '../companion/CompanionCharacter'
 import { useTranslation } from '../i18n/LanguageContext'
 import { formatBakuDay } from '../utils/bakuDate'
-import { loadCoachMessages, loadReports, markCoachMessagesSeen } from '../lib/coachApi'
+import { loadCoachMessages, loadReports, loadWeeklyReports, markCoachMessagesSeen } from '../lib/coachApi'
 import { WEEKDAY_IDS, buildAgenda, habitEntry, lockStatus } from '../../supabase/functions/_shared/discipline.js'
 
 const KIND_STYLE = {
@@ -57,16 +58,17 @@ function detailText(t, item) {
   return null
 }
 
-function AgendaRow({ item, onCheck }) {
+function AgendaRow({ item, onCheck, highlight = false }) {
   const { t } = useTranslation()
   const s = KIND_STYLE[item.kind]
   const Icon = s.icon
   const detail = detailText(t, item)
   return (
     <li
-      className={`flex items-center gap-3 rounded-2xl border-2 bg-white p-3 ${
+      id={`agenda-${item.key}`}
+      className={`flex items-center gap-3 rounded-2xl border-2 bg-white p-3 transition-shadow ${
         item.done ? 'border-transparent bg-surfaceAlt' : item.late ? 'border-coral' : 'border-border'
-      }`}
+      } ${highlight ? 'ring-4 ring-blue/40' : ''}`}
     >
       <button
         onClick={() => onCheck(item)}
@@ -128,6 +130,100 @@ function Report({ report }) {
   )
 }
 
+// "8–14 Dec" style label for a Monday..Sunday week
+function weekLabel(lang, weekStart) {
+  const from = new Date(`${weekStart}T12:00:00Z`)
+  const to = new Date(from.getTime() + 6 * 86_400_000)
+  // Intl's Azerbaijani month names are patchy ("M12"), so they are spelled out
+  const month =
+    lang === 'az'
+      ? ['yanvar', 'fevral', 'mart', 'aprel', 'may', 'iyun', 'iyul', 'avqust', 'sentyabr', 'oktyabr', 'noyabr', 'dekabr'][to.getUTCMonth()]
+      : to.toLocaleDateString('en-GB', { month: 'long', timeZone: 'UTC' })
+  return `${from.getUTCDate()}–${to.getUTCDate()} ${month}`
+}
+
+function Delta({ now, before, unit = '' }) {
+  if (now == null || before == null || now === before) return null
+  const up = now > before
+  return (
+    <span className={`ml-1 text-[11px] font-extrabold ${up ? 'text-accentInk' : 'text-coralInk'}`}>
+      {up ? '▲' : '▼'} {Math.abs(now - before)}
+      {unit}
+    </span>
+  )
+}
+
+function WeeklyReport({ report, defaultOpen = false }) {
+  const { t, lang } = useTranslation()
+  const [open, setOpen] = useState(defaultOpen)
+  const cur = report.stats?.cur || {}
+  const prev = report.stats?.prev || {}
+  return (
+    <li id={`weekly-${report.week_start}`} className="rounded-2xl border-2 border-blue bg-white">
+      <button onClick={() => setOpen((o) => !o)} aria-expanded={open} className="w-full flex items-center gap-3 p-3 text-left">
+        <ChartColumn size={20} strokeWidth={2.6} className="shrink-0 text-blueInk" />
+        <span className="flex-1 min-w-0">
+          <span className="block text-[14px] font-extrabold text-textPrimary">
+            {t('weeklyTitle')} · {weekLabel(lang, report.week_start)}
+          </span>
+          <span className="block text-[12px] font-bold text-textMuted">
+            {cur.habitRate != null && (
+              <>
+                {t('weeklyHabits', { n: cur.habitRate })}
+                <Delta now={cur.habitRate} before={prev.habitRate} unit="%" />
+                {' · '}
+              </>
+            )}
+            {t('weeklyLearning', { n: cur.learningMinutes || 0 })}
+            <Delta now={cur.learningMinutes} before={prev.learningMinutes} />
+          </span>
+        </span>
+        <ChevronDown size={18} className={`shrink-0 text-textMuted transition-transform ${open ? 'rotate-180' : ''}`} />
+      </button>
+      {open && (
+        <div className="px-3 pb-3 flex flex-col gap-2">
+          <p className="text-[14px] text-textPrimary whitespace-pre-wrap">{report.summary}</p>
+          <ul className="flex flex-col gap-1 text-[13px] text-textSecondary">
+            {(cur.habits || []).map((h) => (
+              <li key={`h-${h.id}`} className="flex justify-between gap-2">
+                <span className="min-w-0 truncate">{h.title}</span>
+                <span className="shrink-0 font-extrabold tabular-nums">
+                  {h.done}/{h.expected}
+                  {h.minutes ? ` · ${t('minutesShort', { n: h.minutes })}` : ''}
+                </span>
+              </li>
+            ))}
+            {(cur.learning || []).map((g) => (
+              <li key={`l-${g.id}`} className="flex justify-between gap-2">
+                <span className="min-w-0 truncate">{g.title}</span>
+                <span className="shrink-0 font-extrabold tabular-nums">
+                  {g.target ? `${g.spent}/${g.target}` : g.spent} {t('minUnit')}
+                  {g.quizTotal ? ` · ${t('quizShort', { score: g.quizScore, total: g.quizTotal })}` : ''}
+                </span>
+              </li>
+            ))}
+            <li className="flex justify-between gap-2">
+              <span>{t('weeklyTasksFocus')}</span>
+              <span className="shrink-0 font-extrabold tabular-nums">
+                {cur.tasksCompleted || 0} · {t('minutesShort', { n: cur.focusMinutes || 0 })}
+              </span>
+            </li>
+            {cur.weight && (
+              <li className="flex justify-between gap-2">
+                <span>{t('weightTitle')}</span>
+                <span className="shrink-0 font-extrabold tabular-nums">
+                  {cur.weight.kg} {t('kg')}
+                  {cur.weight.change != null && cur.weight.change !== 0 ? ` (${cur.weight.change > 0 ? '+' : ''}${cur.weight.change})` : ''}
+                </span>
+              </li>
+            )}
+          </ul>
+        </div>
+      )}
+    </li>
+  )
+}
+
 export default function TodayPage({
   state,
   user,
@@ -140,6 +236,9 @@ export default function TodayPage({
   onLogLearning,
   onNavigate,
   refreshKey,
+  // { key: 'habit:<id>' | 'learning:<id>' | 'task:<id>' | 'todo:<id>' | 'weekly' } from a notification tap
+  openRequest = null,
+  onOpenHandled,
 }) {
   const { t, lang } = useTranslation()
   const now = useMinuteClock()
@@ -151,6 +250,41 @@ export default function TodayPage({
   const [learningItem, setLearningItem] = useState(null)
   const [messages, setMessages] = useState([])
   const [reports, setReports] = useState([])
+  const [weekly, setWeekly] = useState([])
+  const [highlight, setHighlight] = useState(null)
+  const [openWeekly, setOpenWeekly] = useState(0)
+
+  // a tapped notification: open that item's log window (habit / learning) or
+  // point at it (task / plan item, the weekly report)
+  useEffect(() => {
+    if (!openRequest) return
+    const key = openRequest.key
+    if (key === 'weekly') {
+      setOpenWeekly((n) => n + 1)
+      onOpenHandled?.()
+      return
+    }
+    const [kind, id] = key.split(/:(.*)/s)
+    if (kind === 'habit') {
+      if (!(state.habits || []).some((h) => h.id === id)) return // data still loading
+      setHabitItem({ id })
+    } else if (kind === 'learning') {
+      if (!(state.learningGoals || []).some((g) => g.id === id)) return
+      setLearningItem({ id })
+    } else {
+      setHighlight(key)
+      requestAnimationFrame(() => document.getElementById(`agenda-${key}`)?.scrollIntoView({ block: 'center', behavior: 'smooth' }))
+      setTimeout(() => setHighlight((h) => (h === key ? null : h)), 4000)
+    }
+    onOpenHandled?.()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [openRequest, state.habits, state.learningGoals])
+
+  useEffect(() => {
+    if (openWeekly && weekly.length) {
+      requestAnimationFrame(() => document.getElementById(`weekly-${weekly[0].week_start}`)?.scrollIntoView({ block: 'start', behavior: 'smooth' }))
+    }
+  }, [openWeekly, weekly])
 
   useEffect(() => {
     if (!user) return
@@ -163,6 +297,7 @@ export default function TodayPage({
       })
       .catch(() => {})
     loadReports(7).then((rows) => alive && setReports(rows)).catch(() => {})
+    loadWeeklyReports(4).then((rows) => alive && setWeekly(rows)).catch(() => {})
     return () => {
       alive = false
     }
@@ -198,7 +333,7 @@ export default function TodayPage({
         </h2>
         <ul className="flex flex-col gap-2">
           {list.map((item) => (
-            <AgendaRow key={item.key} item={item} onCheck={check} />
+            <AgendaRow key={item.key} item={item} onCheck={check} highlight={highlight === item.key} />
           ))}
         </ul>
       </section>
@@ -273,10 +408,13 @@ export default function TodayPage({
           </>
         )}
 
-        {reports.length > 0 && (
+        {(reports.length > 0 || weekly.length > 0) && (
           <section className="flex flex-col gap-2 mt-2">
             <h2 className="text-[13px] font-extrabold uppercase tracking-wide text-textSecondary">{t('reportsTitle')}</h2>
             <ul className="flex flex-col gap-2">
+              {weekly.slice(0, 1).map((r) => (
+                <WeeklyReport key={`${r.week_start}-${openWeekly}`} report={r} defaultOpen={openWeekly > 0} />
+              ))}
               {reports.map((r) => (
                 <Report key={r.day} report={r} />
               ))}

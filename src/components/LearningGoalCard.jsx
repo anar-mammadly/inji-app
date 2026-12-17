@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { format, parseISO } from 'date-fns'
-import { X, BookOpen, GraduationCap, Sparkles, Bell, CalendarDays, Timer, MessageCircle, PenLine, Compass } from 'lucide-react'
+import { X, BookOpen, Brain, GraduationCap, Sparkles, Bell, CalendarDays, Timer, MessageCircle, PenLine, Compass } from 'lucide-react'
 import Button from './ui/Button'
 import Modal from './ui/Modal'
 import Segmented from './ui/Segmented'
@@ -8,7 +8,7 @@ import TimeInput24 from './TimeInput24'
 import ChatSheet from './coach/ChatSheet'
 import LearningLogModal from './coach/LearningLogModal'
 import { todayISO } from '../utils/day'
-import { learningMinutes, normalizeLearningTarget, weekStartISO } from '../../supabase/functions/_shared/discipline.js'
+import { learningMinutes, normalizeLearningTarget, quizNotes, quizOn, weekStartISO } from '../../supabase/functions/_shared/discipline.js'
 import { inputClass, labelClass } from './ui/styles'
 import { useTranslation } from '../i18n/LanguageContext'
 import { requestNotificationPermission } from '../hooks/useReminders'
@@ -83,6 +83,7 @@ export default function LearningGoalCard({ goal, onUpdateProgress, onSetReminder
   const { t } = useTranslation()
   const [logOpen, setLogOpen] = useState(false)
   const [targetOpen, setTargetOpen] = useState(false)
+  const [quizOpen, setQuizOpen] = useState(false)
   const [chatOpen, setChatOpen] = useState(autoChat && signedIn)
   useEffect(() => {
     if (autoChat && signedIn) setChatOpen(true)
@@ -91,6 +92,14 @@ export default function LearningGoalCard({ goal, onUpdateProgress, onSetReminder
   const target = normalizeLearningTarget(goal.target)
   const spent = target ? learningMinutes(journalEntries, goal.id, target.period === 'day' ? today : weekStartISO(today), today) : 0
   const recent = journalEntries.filter((e) => e.goalId === goal.id).slice(-3).reverse()
+  const canQuiz = quizNotes(journalEntries, goal.id, today).length > 0
+  const todayQuiz = quizOn(goal, today)
+  const lastQuiz = (goal.quizzes || []).at(-1)
+
+  function saveQuiz(result) {
+    const rest = (goal.quizzes || []).filter((q) => q.date !== today)
+    onUpdateGoal(goal.id, { quizzes: [...rest, { date: today, score: result.score, total: result.total }].slice(-60) })
+  }
   const [value, setValue] = useState(goal.currentProgress)
   const s = SUB_CATEGORY_STYLES[goal.subCategory] ?? SUB_CATEGORY_STYLES.skills
   const Icon = s.icon
@@ -199,13 +208,26 @@ export default function LearningGoalCard({ goal, onUpdateProgress, onSetReminder
             <MessageCircle size={14} strokeWidth={2.6} />
           </Button>
         </div>
+        {signedIn && (canQuiz || lastQuiz) && (
+          <button
+            onClick={() => canQuiz && setQuizOpen(true)}
+            disabled={!canQuiz}
+            className="flex items-center gap-2 rounded-xl bg-surfaceAlt px-3 py-2 text-left text-[13px] font-extrabold text-textSecondary enabled:hover:text-textPrimary disabled:opacity-70"
+          >
+            <Brain size={15} strokeWidth={2.6} className="shrink-0" style={{ color: s.color }} />
+            <span className="flex-1 min-w-0">
+              {todayQuiz ? t('quizDoneToday', { score: todayQuiz.score, total: todayQuiz.total }) : canQuiz ? t('quizStart') : t('quizNeedNotes')}
+            </span>
+            {!todayQuiz && lastQuiz && <span className="shrink-0 text-[12px] font-bold text-textMuted tabular-nums">{t('quizLast', { score: lastQuiz.score, total: lastQuiz.total })}</span>}
+          </button>
+        )}
         {recent.length > 0 && (
           <ul className="flex flex-col gap-1">
             {recent.map((e) => (
               <li key={e.id} className="text-[12px] text-textSecondary truncate">
                 <span className="font-extrabold tabular-nums">{e.date.slice(5).split('-').reverse().join('.')}</span>
                 {e.minutes ? ` · ${t('minutesShort', { n: e.minutes })}` : ''}
-                {e.text ? ` · ${e.text}` : ''}
+                {e.text ? ` · ${e.text}` : e.source === 'focus' ? ` · ${t('learnFromFocus')}` : ''}
               </li>
             ))}
           </ul>
@@ -214,6 +236,18 @@ export default function LearningGoalCard({ goal, onUpdateProgress, onSetReminder
 
       <LearningLogModal open={logOpen} onClose={() => setLogOpen(false)} goal={goal} onSave={(entry) => onLog(goal.id, entry)} />
       {targetOpen && <TargetModal open onClose={() => setTargetOpen(false)} goal={goal} onSave={(patch) => onUpdateGoal(goal.id, patch)} />}
+      {quizOpen && (
+        <ChatSheet
+          open
+          onClose={() => setQuizOpen(false)}
+          thread={`quiz:${goal.id}:${today}`}
+          title={`${t('quizTitle')} · ${goal.title}`}
+          signedIn={signedIn}
+          starter={t('quizStarter')}
+          autoStart
+          onQuizResult={saveQuiz}
+        />
+      )}
       <ChatSheet open={chatOpen} onClose={() => setChatOpen(false)} thread={`learning:${goal.id}`} title={goal.title} signedIn={signedIn} starter={t('learnChatStarter')} intakeCapable profile={profile} onProfileChange={onProfileChange} />
 
       <div>

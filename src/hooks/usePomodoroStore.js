@@ -49,7 +49,9 @@ export function usePomodoroStore(state, setState) {
     today: dayStats(state, todayISO()),
     computeSecondsLeft,
 
-    startSession: (taskId = null) => setState((s) => startFocus(s, { ...at(), taskId, speed: SPEED })),
+    // link: null | { taskId } | { goalId } (a learning path: its minutes are logged)
+    startSession: (link = null) =>
+      setState((s) => startFocus(s, { ...at(), taskId: link?.taskId ?? null, goalId: link?.goalId ?? null, speed: SPEED })),
     standUp: () => setState((s) => standUp(s, at())),
     // the break began when the user walked away (`since`), see useAwayDetection
     stepAway: (since) => setState((s) => stepAway(s, { ...at(), since })),

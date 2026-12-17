@@ -5,6 +5,23 @@ import { normalizeSchedule } from '../../supabase/functions/_shared/discipline.j
 export function useHabitStore(state, setState) {
   const habits = state.habits || []
   const habitLog = state.habitLog || {}
+  const weightLog = state.weightLog || {}
+
+  // body weight, one value per day (kg, one decimal)
+  function logWeight(dateISO, kg) {
+    const value = Math.round(Number(String(kg).replace(',', '.')) * 10) / 10
+    if (!Number.isFinite(value) || value < 20 || value > 400) return false
+    setState((s) => ({ ...s, weightLog: { ...(s.weightLog || {}), [dateISO]: value } }))
+    return true
+  }
+
+  function removeWeight(dateISO) {
+    setState((s) => {
+      const next = { ...(s.weightLog || {}) }
+      delete next[dateISO]
+      return { ...s, weightLog: next }
+    })
+  }
 
   function addHabit(name, { color = null, kind = 'custom', targetDays = 30, subOptions = [], schedule = null, reminderTime = null, minutesGoal = null } = {}) {
     const trimmed = name.trim()
@@ -122,6 +139,9 @@ export function useHabitStore(state, setState) {
   return {
     habits,
     habitLog,
+    weightLog,
+    logWeight,
+    removeWeight,
     addHabit,
     editHabit,
     deleteHabit,

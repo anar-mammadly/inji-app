@@ -151,7 +151,9 @@ export default function LearningPage({
   const [adding, setAdding] = useState(false)
 
   const todayKey = todayISO()
-  const todayEntries = journalEntries.filter((e) => e.date === todayKey)
+  // focus blocks on a learning path add minutes-only entries: the journal shows writing
+  const written = journalEntries.filter((e) => String(e.text || '').trim())
+  const todayEntries = written.filter((e) => e.date === todayKey)
   const visibleGoals = learningGoals.filter((g) => g.subCategory === activeSub)
   const activeStyle = SUB_CATEGORY_STYLES[activeSub]
   const EmptyIcon = activeStyle.icon
@@ -182,7 +184,7 @@ export default function LearningPage({
             onDelete={onDeleteJournalEntry}
           />
           <JournalArchive
-            entries={journalEntries.filter((e) => e.date !== todayKey)}
+            entries={written.filter((e) => e.date !== todayKey)}
             onEdit={onEditJournalEntry}
             onDelete={onDeleteJournalEntry}
           />

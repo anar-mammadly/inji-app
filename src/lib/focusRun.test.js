@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   backToFocus,
+  cancelFocus,
   dayStats,
   stepAway,
   changeSetting,
@@ -193,5 +194,30 @@ describe('settings', () => {
     expect(isMuted(muted, min(59))).toBe(true)
     expect(isMuted(muted, min(61))).toBe(false)
     expect(isMuted(toggleMute(muted, { now: min(10) }), min(11))).toBe(false)
+  })
+})
+
+describe('focus on a learning path', () => {
+  const withGoal = () => ({ ...fresh(), learningGoals: [{ id: 'en', title: 'English' }], journalEntries: [] })
+
+  it('logs the block minutes into that path and carries the link into the next block', () => {
+    let s = startFocus(withGoal(), { now: T0, id: id(), goalId: 'en' })
+    s = standUp(s, { now: min(25), today: TODAY, id: id() })
+    expect(s.journalEntries).toHaveLength(1)
+    expect(s.journalEntries[0]).toMatchObject({ goalId: 'en', date: TODAY, minutes: 25, source: 'focus', text: '' })
+    s = backToFocus(s, { now: min(30), id: id(), today: TODAY })
+    expect(s.activeSession.goalId).toBe('en')
+  })
+
+  it('a cancelled block still counts the minutes worked', () => {
+    let s = startFocus(withGoal(), { now: T0, id: id(), goalId: 'en' })
+    s = cancelFocus(s, { now: min(12), today: TODAY })
+    expect(s.journalEntries.map((e) => e.minutes)).toEqual([12])
+  })
+
+  it('a block on a task or nothing logs no learning', () => {
+    let s = startFocus(withGoal(), { now: T0, id: id(), taskId: 't1' })
+    s = standUp(s, { now: min(25), today: TODAY, id: id() })
+    expect(s.journalEntries).toEqual([])
   })
 })

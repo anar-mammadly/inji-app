@@ -80,14 +80,19 @@ const PAGES = ['today', 'board', 'plan', 'habits', 'calendar', 'learning', 'note
 // A notification tap or the Home Screen icon opens a page through ?page=.
 // Read once per page load (React may call state initialisers twice), then
 // dropped from the address bar so a reload doesn't jump back there.
+// ?open=<item key> (habit:…, learning:…, task:…, weekly) comes with it: the
+// Today page then opens that item's log window.
 let startPage = null
+let startOpen = null
 function initialPage() {
   if (startPage) return startPage
   startPage = 'today'
   try {
-    const wanted = new URLSearchParams(window.location.search).get('page')
+    const params = new URLSearchParams(window.location.search)
+    const wanted = params.get('page')
     if (wanted && PAGES.includes(wanted)) startPage = wanted
-    if (wanted) window.history.replaceState(null, '', window.location.pathname)
+    startOpen = params.get('open') || null
+    if (wanted || startOpen) window.history.replaceState(null, '', window.location.pathname)
   } catch {
     // fall through
   }
@@ -143,6 +148,9 @@ export default function App() {
     unlogHabit,
     addHabitOption,
     deleteHabitOption,
+    weightLog,
+    logWeight,
+    removeWeight,
   } = useHabitStore(state, setState)
 
   const {
@@ -223,6 +231,7 @@ export default function App() {
   const [flyingBeads, setFlyingBeads] = useState([])
   const [breakingBeads, setBreakingBeads] = useState([])
   const [page, setPage] = useState(initialPage)
+  const [openRequest, setOpenRequest] = useState(() => (startOpen ? { key: startOpen, at: Date.now() } : null))
   const [detailsTaskId, setDetailsTaskId] = useState(null)
   const [coachLine, setCoachLine] = useState(null)
   const [coachRefresh, setCoachRefresh] = useState(0)
@@ -236,8 +245,14 @@ export default function App() {
         setCoachLine({ id: Date.now(), text: e.data.body, mood: e.data.kind === 'nudge' ? 'dizzy' : 'cheer' })
         setCoachRefresh((n) => n + 1)
       } else if (e.data?.type === 'inji-open') {
-        const target = new URL(e.data.url).searchParams.get('page')
+        const params = new URL(e.data.url).searchParams
+        const target = params.get('page')
         if (target) setPage(target)
+        const key = params.get('open')
+        if (key) {
+          setPage('today')
+          setOpenRequest({ key, at: Date.now() })
+        }
       }
     }
     navigator.serviceWorker.addEventListener('message', onMessage)
@@ -414,6 +429,8 @@ export default function App() {
             onLogLearning={logLearning}
             onNavigate={setPage}
             refreshKey={coachRefresh}
+            openRequest={openRequest}
+            onOpenHandled={() => setOpenRequest(null)}
           />
         ) : page === 'profile' && user ? (
           <ProfilePage userEmail={user.email} account={account} onSignOut={handleSignOut} onAccountDeleted={handleAccountDeleted} />
@@ -437,6 +454,9 @@ export default function App() {
             onUpdateHabit={updateHabit}
             onLogHabit={logHabit}
             onUnlogHabit={unlogHabit}
+            weightLog={weightLog}
+            onLogWeight={logWeight}
+            onRemoveWeight={removeWeight}
             signedIn={!!user}
           />
         ) : page === 'learning' ? (
@@ -528,6 +548,7 @@ export default function App() {
                 <PomodoroTimer
                   timer={timer}
                   tasks={boardTasks.filter((t) => t.col === 'inprog')}
+                  learningGoals={learningGoals}
                   onCancel={handlePomodoroCancel}
                   footer={
                     <button

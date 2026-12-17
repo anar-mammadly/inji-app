@@ -145,11 +145,12 @@ function nextStreak(streak = { last: '', days: 0 }, today) {
   return { last: today, days: streak.last === addDaysISO(today, -1) ? streak.days + 1 : 1 }
 }
 
-function focusSession(state, { now, taskId, id, speed }) {
+function focusSession(state, { now, taskId, goalId, id, speed }) {
   const seconds = focusSettings(state).focusMin * 60
   return {
     id,
     taskId: taskId ?? null,
+    goalId: goalId ?? null, // a learning path: the block's minutes go into its journal
     mode: 'focus',
     status: 'running',
     startedAt: new Date(now).toISOString(),
@@ -160,8 +161,26 @@ function focusSession(state, { now, taskId, id, speed }) {
   }
 }
 
-export function startFocus(state, { now = Date.now(), taskId = null, id, speed = 1 }) {
-  return { ...state, activeSession: focusSession(state, { now, taskId, id, speed }) }
+export function startFocus(state, { now = Date.now(), taskId = null, goalId = null, id, speed = 1 }) {
+  return { ...state, activeSession: focusSession(state, { now, taskId, goalId, id, speed }) }
+}
+
+// A focus block on a learning path counts as learning time: its minutes are
+// added to that path's journal (one entry per block, no text).
+function withLearningMinutes(state, session, minutes, today) {
+  if (!session?.goalId || !today || minutes <= 0) return state
+  if (!(state.learningGoals || []).some((g) => g.id === session.goalId)) return state
+  const entry = {
+    id: `focus-${session.id}`,
+    goalId: session.goalId,
+    date: today,
+    minutes,
+    text: '',
+    source: 'focus',
+    createdAt: new Date().toISOString(),
+  }
+  const others = (state.journalEntries || []).filter((e) => e.id !== entry.id)
+  return { ...state, journalEntries: [...others, entry] }
 }
 
 // Leave the desk: end the focus block (whenever it is) and start the break.
@@ -190,9 +209,10 @@ export function standUp(state, { now = Date.now(), today, id, historyLimit = 200
   }
 
   const day = dayStats(state, today)
+  const base = withLearningMinutes(state, session, entry.minutes, today)
 
   return {
-    ...state,
+    ...base,
     pomodoroHistory: [...(state.pomodoroHistory || []), entry].slice(-historyLimit),
     focusRun: { ...run, blocks, focusMin: run.focusMin + worked / 60 },
     focusDay: { ...day, blocks: day.blocks + (counted ? 1 : 0), focusMin: day.focusMin + worked / 60 },
@@ -202,6 +222,7 @@ export function standUp(state, { now = Date.now(), today, id, historyLimit = 200
     activeSession: {
       id,
       taskId: session.taskId,
+      goalId: session.goalId ?? null,
       mode: 'break',
       status: 'running',
       startedAt: new Date(now).toISOString(),
@@ -258,7 +279,7 @@ export function backToFocus(state, { now = Date.now(), id, today }) {
   const counted = withMoved(state, moved, today)
   if (done) return closeRun(counted, run, now)
   const next = { ...counted, focusRun: run }
-  return { ...next, activeSession: focusSession(next, { now, taskId: session.taskId, id, speed: speedOf(session) }) }
+  return { ...next, activeSession: focusSession(next, { now, taskId: session.taskId, goalId: session.goalId, id, speed: speedOf(session) }) }
 }
 
 // The last segment filled up while the break is still running: finish now
@@ -297,10 +318,11 @@ export function togglePause(state, { now = Date.now() }) {
 }
 
 // Abandon the current focus block without a break (the run itself stays).
-export function cancelFocus(state, { now = Date.now(), historyLimit = 200 }) {
+export function cancelFocus(state, { now = Date.now(), historyLimit = 200, today }) {
   const session = state.activeSession
   if (!session) return state
   const worked = plannedSeconds(session) - remainingSeconds(session, now)
+  if (session.mode === 'focus' && worked > 0) state = withLearningMinutes(state, session, Math.round(worked / 60), today)
   const history =
     session.mode === 'focus' && worked > 0
       ? [

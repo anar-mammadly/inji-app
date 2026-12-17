@@ -5,6 +5,10 @@ import {
   buildAgenda,
   coachLangOf,
   detectLang,
+  quizNotes,
+  tracksWeight,
+  weekSummary,
+  weightTrend,
   completeItem,
   daySummary,
   habitDueOn,
@@ -183,5 +187,74 @@ describe('coach language', () => {
     expect(coachLangOf({ lang: 'en', coachLang: 'az' })).toBe('az')
     expect(coachLangOf({})).toBe('az')
     expect(normalizeDiscipline({ coachLang: 'fr' }).coachLang).toBe(null)
+  })
+})
+
+describe('weight', () => {
+  const log = { '2026-11-20': 96, '2026-12-01': 95, '2026-12-16': 93.4, bad: 80, '2026-12-10': 'x' }
+
+  it('trend: latest, change over two weeks, due after a week', () => {
+    const tr = weightTrend(log, '2026-12-17')
+    expect(tr.latest).toEqual({ date: '2026-12-16', kg: 93.4 })
+    expect(tr.change14).toBe(-1.6)
+    expect(tr.totalChange).toBe(-2.6)
+    expect(tr.due).toBe(false)
+    expect(weightTrend(log, '2026-12-24').due).toBe(true)
+    expect(weightTrend({}, '2026-12-17')).toBe(null)
+  })
+
+  it('gym-like habits track weight unless switched off', () => {
+    expect(tracksWeight({ name: 'İdman zalı' })).toBe(true)
+    expect(tracksWeight({ name: 'Gym' })).toBe(true)
+    expect(tracksWeight({ name: 'Su içmək' })).toBe(false)
+    expect(tracksWeight({ name: 'İdman', trackWeight: false })).toBe(false)
+    expect(tracksWeight({ name: 'Su', trackWeight: true })).toBe(true)
+  })
+
+  it('weight reaches the agenda for the AI', () => {
+    const state = { habits: [{ id: 'g', name: 'Gym', schedule: { type: 'daily' } }], weightLog: log }
+    const item = buildAgenda(state, new Date('2026-12-17T08:00:00Z')).items.find((i) => i.key === 'habit:g')
+    expect(item.detail.weight).toMatchObject({ kg: 93.4, change14: -1.6 })
+  })
+})
+
+describe('mini-test notes', () => {
+  const entries = [
+    { goalId: 'en', date: '2026-12-08', text: 'too old' },
+    { goalId: 'en', date: '2026-12-15', text: 'past simple' },
+    { goalId: 'en', date: '2026-12-16', text: '' },
+    { goalId: 'en', date: '2026-12-17', text: 'today' },
+    { goalId: 'js', date: '2026-12-16', text: 'map/filter' },
+  ]
+  it('uses the last week before today, today only as a fallback', () => {
+    expect(quizNotes(entries, 'en', '2026-12-17').map((e) => e.text)).toEqual(['past simple'])
+    expect(quizNotes([{ goalId: 'x', date: '2026-12-17', text: 'only today' }], 'x', '2026-12-17')).toHaveLength(1)
+    expect(quizNotes(entries, 'none', '2026-12-17')).toEqual([])
+  })
+})
+
+describe('week summary', () => {
+  it('counts habits against their schedule, learning, tasks, focus and weight', () => {
+    const state = {
+      habits: [
+        { id: 'gym', name: 'Gym', schedule: { type: 'weekdays', days: [2, 4, 6] }, startDate: '2026-12-01' },
+        { id: 'water', name: 'Water', schedule: { type: 'daily' }, startDate: '2026-12-17' },
+      ],
+      habitLog: { gym: { '2026-12-15': { done: true, minutes: 90 }, '2026-12-17': true }, water: { '2026-12-17': true } },
+      learningGoals: [{ id: 'en', title: 'English', target: { minutes: 10, period: 'day' }, quizzes: [{ date: '2026-12-16', score: 2, total: 3 }] }],
+      journalEntries: [{ goalId: 'en', date: '2026-12-15', minutes: 25 }, { goalId: 'en', date: '2026-12-07', minutes: 99 }],
+      completedTasks: [{ id: 'a', completedAt: '2026-12-16T10:00:00Z' }, { id: 'b', completedAt: '2026-12-13T10:00:00Z' }],
+      pomodoroHistory: [{ mode: 'focus', minutes: 25, endedAt: '2026-12-16T10:00:00Z' }],
+      weightLog: { '2026-12-10': 95, '2026-12-16': 94.2 },
+    }
+    const w = weekSummary(state, '2026-12-14')
+    expect(w.habits.find((h) => h.id === 'gym')).toMatchObject({ done: 2, expected: 3, minutes: 90 })
+    // water started on Thursday: 4 days expected, 1 done
+    expect(w.habits.find((h) => h.id === 'water')).toMatchObject({ done: 1, expected: 4 })
+    expect(w.habitRate).toBe(43) // 3 of 7
+    expect(w.learning[0]).toMatchObject({ spent: 25, target: 70, quizScore: 2, quizTotal: 3 })
+    expect(w.tasksCompleted).toBe(1)
+    expect(w.focusMinutes).toBe(25)
+    expect(w.weight).toEqual({ kg: 94.2, change: -0.8 })
   })
 })

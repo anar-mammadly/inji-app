@@ -8,6 +8,11 @@
 //   • nudge    — still not done `remindEveryMin` later: again, harsher each time
 //   • evening  — once, from `eveningTime`: done vs. not done + AI summary,
 //                saved to daily_reports and pushed
+//   • weekly   — Sundays, from `eveningTime` (the tick after the evening
+//                report): the week against the one before, to weekly_reports
+//
+// A push about one item links to it (?open=<key>), so a tap opens its log
+// window.
 //
 // Quiet hours and the daily push budget are respected; one tick sends at most
 // one push per user, bundling every item that is due for a reminder.
@@ -22,14 +27,16 @@ import {
   fallbackEvening,
   fallbackMorning,
   fallbackNudge,
+  fallbackWeekly,
   langOf,
   morningPrompt,
   nudgePrompt,
   persona,
+  weeklyPrompt,
   type Lang,
   type Tone,
 } from '../_shared/coach.ts'
-import { bakuClock, bakuInstant, buildAgenda, daySummary, hmToMinutes, isQuiet } from '../_shared/discipline.js'
+import { addDaysISO, bakuClock, bakuInstant, buildAgenda, daySummary, hmToMinutes, isQuiet, weekStartISO, weekSummary } from '../_shared/discipline.js'
 
 type Admin = ReturnType<typeof adminClient>
 type LogRow = { item_key: string; sent_count: number; last_sent_at: string | null }
@@ -54,10 +61,11 @@ async function bump(admin: Admin, userId: string, day: string, keys: string[], l
 async function deliver(
   admin: Admin,
   userId: string,
-  msg: { kind: string; title: string; body: string; keys?: string[]; level?: number; tag?: string },
+  msg: { kind: string; title: string; body: string; keys?: string[]; level?: number; tag?: string; open?: string },
   dryRun: boolean,
 ) {
-  const delivered = dryRun ? 0 : await sendPush(admin, userId, { title: msg.title, body: msg.body, tag: msg.tag, kind: msg.kind, url: '/?page=today' })
+  const url = msg.open ? `/?page=today&open=${encodeURIComponent(msg.open)}` : '/?page=today'
+  const delivered = dryRun ? 0 : await sendPush(admin, userId, { title: msg.title, body: msg.body, tag: msg.tag, kind: msg.kind, url })
   if (!dryRun) {
     await admin.from('coach_messages').insert({
       user_id: userId,
@@ -137,6 +145,28 @@ async function processUser(admin: Admin, userId: string, now: Date, dryRun: bool
     return result
   }
 
+  // ── Sunday: the week in review ──
+  if (agenda.weekday === 7 && nowMin >= eveningMin && !logs.has('weekly')) {
+    const weekStart = weekStartISO(day)
+    const cur = weekSummary(state, weekStart)
+    const prev = weekSummary(state, addDaysISO(weekStart, -7))
+    const ai = await generate({ system: persona(lang, tone), turns: [{ role: 'user', text: weeklyPrompt(lang, cur as any, prev as any, [...profiles.values()]) }] })
+    const text = ai ? cleanLine(ai, 400) : fallbackWeekly(lang, cur as any, prev as any)
+    if (!dryRun) {
+      await admin.from('weekly_reports').upsert(
+        { user_id: userId, week_start: weekStart, stats: { cur, prev }, summary: text },
+        { onConflict: 'user_id,week_start' },
+      )
+      await bump(admin, userId, day, ['weekly'], logs, now)
+    }
+    const rate = (n: number | null) => (n == null ? '—' : `${n}%`)
+    const head = lang === 'az' ? `Vərdişlər ${rate(cur.habitRate)} (keçən: ${rate(prev.habitRate)}). ` : `Habits ${rate(cur.habitRate)} (last: ${rate(prev.habitRate)}). `
+    if (!quiet && budget > 0) {
+      result.weekly = await deliver(admin, userId, { kind: 'weekly', title: TITLES[lang].weekly, body: cleanLine(head + text, 260), tag: 'inji-weekly', open: 'weekly' }, dryRun)
+    } else result.weekly = 'saved, not pushed'
+    return result
+  }
+
   if (quiet || budget <= 0) return { ...result, skipped: quiet ? 'quiet hours' : 'budget' }
 
   // ── morning plan ──
@@ -179,7 +209,7 @@ async function processUser(admin: Admin, userId: string, now: Date, dryRun: bool
     const names = pre.map((t: any) => t.name).join(', ')
     const body = lang === 'az' ? `Tezliklə: ${names}. Hazırlaş.` : `Coming up: ${names}. Get ready.`
     if (!dryRun) await bump(admin, userId, day, pre.map((t: any) => `pre:task:${t.id}`), logs, now)
-    result.pre = await deliver(admin, userId, { kind: 'pre', title: TITLES[lang].pre, body, keys: pre.map((t: any) => `task:${t.id}`) }, dryRun)
+    result.pre = await deliver(admin, userId, { kind: 'pre', title: TITLES[lang].pre, body, keys: pre.map((t: any) => `task:${t.id}`), open: `task:${pre[0].id}` }, dryRun)
     return result
   }
 
@@ -207,7 +237,7 @@ async function processUser(admin: Admin, userId: string, now: Date, dryRun: bool
   result.nudge = await deliver(
     admin,
     userId,
-    { kind: level === 0 ? 'due' : 'nudge', title: level === 0 ? TITLES[lang].due : TITLES[lang].nudge, body, keys: due.map((i) => i.key), level },
+    { kind: level === 0 ? 'due' : 'nudge', title: level === 0 ? TITLES[lang].due : TITLES[lang].nudge, body, keys: due.map((i) => i.key), level, open: due[0].key },
     dryRun,
   )
   result.items = due.map((i) => `${i.key}@${i.level}`)

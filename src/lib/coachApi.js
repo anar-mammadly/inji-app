@@ -81,6 +81,16 @@ export async function loadReports(limit = 14) {
   return data || []
 }
 
+export async function loadWeeklyReports(limit = 4) {
+  const { data, error } = await supabase
+    .from('weekly_reports')
+    .select('week_start, stats, summary, created_at')
+    .order('week_start', { ascending: false })
+    .limit(limit)
+  if (error) throw error
+  return data || []
+}
+
 export async function statusTokenInfo() {
   const { data, error } = await supabase.from('status_tokens').select('created_at, last_used_at').maybeSingle()
   if (error) throw error

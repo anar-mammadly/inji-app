@@ -10,7 +10,21 @@ import { textareaClass } from '../ui/styles'
 // History lives on the server (ai_messages), so it follows the user across
 // devices. A habit / learning thread begins with an intake interview: while
 // there is no `profile`, the coach asks about the starting point first.
-export default function ChatSheet({ open, onClose, thread, title, signedIn, starter, intakeCapable = false, profile = null, onProfileChange }) {
+// autoStart: the coach speaks first when the thread is empty (the mini-test).
+// onQuizResult({ score, total }) is called when a mini-test ends.
+export default function ChatSheet({
+  open,
+  onClose,
+  thread,
+  title,
+  signedIn,
+  starter,
+  intakeCapable = false,
+  profile = null,
+  onProfileChange,
+  autoStart = false,
+  onQuizResult,
+}) {
   const { t, lang } = useTranslation()
   const [messages, setMessages] = useState([])
   const [loading, setLoading] = useState(false)
@@ -27,7 +41,7 @@ export default function ChatSheet({ open, onClose, thread, title, signedIn, star
       const res = await startIntake(thread, lang)
       setMessages((m) => [...m, { id: `open-${Date.now()}`, role: 'model', content: res.reply }])
     } catch (err) {
-      setError(err.code === 'rate_limited' ? t('coachRateLimited') : t('coachUnavailable'))
+      setError(err.code === 'rate_limited' ? t('coachRateLimited') : err.code === 'no_notes' ? t('quizNoNotes') : t('coachUnavailable'))
     } finally {
       setSending(false)
     }
@@ -46,7 +60,7 @@ export default function ChatSheet({ open, onClose, thread, title, signedIn, star
         if (!alive) return
         setMessages(rows)
         // first visit without a profile: the coach starts asking
-        if (intakeCapable && !profile && rows.length === 0 && !opened.current) {
+        if ((autoStart || (intakeCapable && !profile)) && rows.length === 0 && !opened.current) {
           opened.current = true
           begin()
         }
@@ -75,6 +89,7 @@ export default function ChatSheet({ open, onClose, thread, title, signedIn, star
       const res = await askCoach(thread, message, lang)
       setMessages((m) => [...m, { id: `reply-${Date.now()}`, role: 'model', content: res.reply }])
       if (res.profile && res.profile !== profile) onProfileChange?.(res.profile)
+      if (res.quiz) onQuizResult?.(res.quiz)
       // remember which language the user talks to the coach in (App decides)
       if (res.lang) window.dispatchEvent(new CustomEvent('inji-coach-lang', { detail: res.lang }))
     } catch (err) {
@@ -150,7 +165,7 @@ export default function ChatSheet({ open, onClose, thread, title, signedIn, star
           {error && (
             <p role="alert" className="text-[13px] font-bold text-coralInk">
               {error}{' '}
-              {intakeCapable && !profile && messages.length === 0 && (
+              {(autoStart || (intakeCapable && !profile)) && messages.length === 0 && (
                 <button onClick={begin} className="underline">{t('retry')}</button>
               )}
             </p>

@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useState } from 'react'
-import { AlarmClock, CalendarCheck, Compass, Flame, MessageCircle, PartyPopper, Pencil, Plus, Settings2, X } from 'lucide-react'
+import { AlarmClock, CalendarCheck, Compass, Flame, MessageCircle, PartyPopper, Pencil, Plus, Settings2, Weight, X } from 'lucide-react'
 import { todayISO } from '../utils/day'
 import { useTranslation } from '../i18n/LanguageContext'
 import HabitChainLinks from './HabitChainLinks'
 import HabitLogModal from './coach/HabitLogModal'
 import ChatSheet from './coach/ChatSheet'
+import WeightModal from './coach/WeightModal'
 import SchedulePicker, { WEEKDAY_KEYS, scheduleLabel } from './coach/SchedulePicker'
 import Modal from './ui/Modal'
 import TimeInput24 from './TimeInput24'
@@ -12,7 +13,7 @@ import Card from './ui/Card'
 import Button from './ui/Button'
 import ProgressBar from './ui/ProgressBar'
 import { chainLinks, habitStreak } from '../utils/habitDates'
-import { habitDueOn, habitEntry, habitWeekCount, normalizeSchedule, weekStartISO, weekdayOf } from '../../supabase/functions/_shared/discipline.js'
+import { habitDueOn, habitEntry, habitWeekCount, normalizeSchedule, tracksWeight, weekStartISO, weekdayOf, weightTrend } from '../../supabase/functions/_shared/discipline.js'
 import { inputClass, chipClass, iconButtonClass, labelClass } from './ui/styles'
 
 // soft tint of the habit's own color for badges / chips
@@ -28,6 +29,7 @@ function HabitSettingsModal({ open, onClose, habit, onSave, onAddOption, onDelet
   const [minutesGoal, setMinutesGoal] = useState(habit.minutesGoal ? String(habit.minutesGoal) : '')
   const [targetDays, setTargetDays] = useState(String(habit.targetDays || 30))
   const [newOption, setNewOption] = useState('')
+  const [trackWeight, setTrackWeight] = useState(tracksWeight(habit))
 
   function save(e) {
     e.preventDefault()
@@ -37,6 +39,7 @@ function HabitSettingsModal({ open, onClose, habit, onSave, onAddOption, onDelet
       reminderTime: time || null,
       minutesGoal: Number(minutesGoal) > 0 ? Number(minutesGoal) : null,
       targetDays: Math.max(1, parseInt(targetDays, 10) || habit.targetDays || 30),
+      trackWeight,
     })
     onClose()
   }
@@ -73,6 +76,15 @@ function HabitSettingsModal({ open, onClose, habit, onSave, onAddOption, onDelet
           <label className={labelClass} htmlFor="hs-target">{t('challengeLength')}</label>
           <input id="hs-target" type="number" min="1" value={targetDays} onChange={(e) => setTargetDays(e.target.value)} className={`${inputClass} tabular-nums`} />
         </div>
+        <label className="flex items-start gap-3 rounded-2xl border-2 border-border p-3 cursor-pointer">
+          <input type="checkbox" checked={trackWeight} onChange={(e) => setTrackWeight(e.target.checked)} className="mt-1 h-5 w-5 accent-[#58CC02]" />
+          <span className="min-w-0">
+            <span className="flex items-center gap-1.5 text-[14px] font-extrabold text-textPrimary">
+              <Weight size={15} strokeWidth={2.6} /> {t('weightTrack')}
+            </span>
+            <span className="block text-[12px] font-semibold text-textMuted">{t('weightTrackHint')}</span>
+          </span>
+        </label>
         <div>
           <div className={labelClass}>{t('subOptionsLabel')}</div>
           <div className="flex flex-wrap gap-1.5 mb-2">
@@ -110,6 +122,61 @@ function HabitSettingsModal({ open, onClose, habit, onSave, onAddOption, onDelet
   )
 }
 
+// a tiny line of the last weigh-ins
+function Sparkline({ values, color }) {
+  if (values.length < 2) return null
+  const w = 84
+  const h = 28
+  const min = Math.min(...values)
+  const max = Math.max(...values)
+  const span = max - min || 1
+  const points = values.map((v, i) => `${((i / (values.length - 1)) * (w - 4) + 2).toFixed(1)},${(h - 3 - ((v - min) / span) * (h - 6)).toFixed(1)}`)
+  const [lx, ly] = points[points.length - 1].split(',')
+  return (
+    <svg width={w} height={h} viewBox={`0 0 ${w} ${h}`} className="shrink-0" aria-hidden="true">
+      <polyline points={points.join(' ')} fill="none" stroke={color} strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" />
+      <circle cx={lx} cy={ly} r="3" fill={color} />
+    </svg>
+  )
+}
+
+function WeightPanel({ weightLog, today, color, onOpen }) {
+  const { t } = useTranslation()
+  const trend = weightTrend(weightLog, today)
+  if (!trend) {
+    return (
+      <button
+        onClick={onOpen}
+        className="flex items-center gap-2 rounded-2xl border-2 border-dashed border-border px-3 py-2 text-left text-[13px] font-extrabold text-textSecondary hover:border-borderStrong"
+      >
+        <Weight size={16} strokeWidth={2.6} className="shrink-0" />
+        <span className="min-w-0">{t('weightFirst')}</span>
+      </button>
+    )
+  }
+  const change = trend.change14 ?? (trend.entries.length > 1 ? trend.totalChange : null)
+  return (
+    <button onClick={onOpen} className="flex items-center gap-3 rounded-2xl border-2 border-border px-3 py-2 text-left hover:border-borderStrong">
+      <Weight size={18} strokeWidth={2.6} className="shrink-0 text-textSecondary" />
+      <span className="flex-1 min-w-0">
+        <span className="block text-[15px] font-extrabold text-textPrimary tabular-nums">
+          {trend.latest.kg} {t('kg')}
+          {change != null && change !== 0 && (
+            <span className="ml-1.5 text-[12px] font-extrabold text-textMuted">
+              {change > 0 ? '+' : ''}
+              {change} {t('kg')} {trend.change14 != null ? t('weightIn2Weeks') : t('weightSinceStart')}
+            </span>
+          )}
+        </span>
+        <span className={`block text-[12px] font-semibold ${trend.due ? 'text-coralInk' : 'text-textMuted'}`}>
+          {trend.due ? t('weightDue', { n: trend.daysSinceLast }) : t('weightLogged', { date: trend.latest.date.slice(5).split('-').reverse().join('.') })}
+        </span>
+      </span>
+      <Sparkline values={trend.entries.map((e) => e.kg)} color={color} />
+    </button>
+  )
+}
+
 export default function HabitChainCard({
   habit,
   log,
@@ -123,9 +190,13 @@ export default function HabitChainCard({
   profile = null,
   onProfileChange,
   autoChat = false,
+  weightLog = {},
+  onLogWeight,
+  onRemoveWeight,
 }) {
   const { t } = useTranslation()
   const todayKey = todayISO()
+  const [weightOpen, setWeightOpen] = useState(false)
   const [logDate, setLogDate] = useState(null)
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [chatOpen, setChatOpen] = useState(autoChat && signedIn)
@@ -245,6 +316,8 @@ export default function HabitChainCard({
         </Button>
       </div>
 
+      {tracksWeight(habit) && onLogWeight && <WeightPanel weightLog={weightLog} today={todayKey} color={color} onOpen={() => setWeightOpen(true)} />}
+
       <HabitChainLinks links={links} color={color} onSelect={selectLink} weekdayLabel={schedule.type === 'daily' ? null : weekdayLabel} />
 
       <HabitLogModal
@@ -256,6 +329,9 @@ export default function HabitChainCard({
         onSave={(entry) => onLog(logDate, entry)}
         onRemove={() => onUnlog(logDate)}
       />
+      {onLogWeight && (
+        <WeightModal open={weightOpen} onClose={() => setWeightOpen(false)} weightLog={weightLog} today={todayKey} onSave={onLogWeight} onRemove={onRemoveWeight} />
+      )}
       {settingsOpen && (
         <HabitSettingsModal
           open

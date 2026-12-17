@@ -217,7 +217,137 @@ export function learningMinutes(journalEntries = [], goalId, fromISO, toISO) {
     .reduce((sum, e) => sum + (Number(e.minutes) || 0), 0)
 }
 
+// "What I learned" notes a quiz can be built from: the last week's entries
+// for this goal that have text, newest first. Today's count only when
+// there is nothing older (a quiz is about what should have stuck).
+export function quizNotes(journalEntries = [], goalId, today) {
+  const withText = journalEntries.filter((e) => e && e.goalId === goalId && String(e.text || '').trim() && e.date <= today && e.date >= addDaysISO(today, -7))
+  const older = withText.filter((e) => e.date < today)
+  return (older.length ? older : withText).slice(-8).reverse()
+}
+
+// quizzes: [{ date, score, total }] on the learning goal
+export function quizOn(goal, iso) {
+  return (goal?.quizzes || []).find((q) => q && q.date === iso) || null
+}
+
+// ── body weight ────────────────────────────────────────────────────────────
+
+// weightLog: { 'YYYY-MM-DD': kg } — one weight per day, shared by every habit
+// that tracks it (it is the same body).
+export function tracksWeight(habit) {
+  if (!habit) return false
+  if (typeof habit.trackWeight === 'boolean') return habit.trackWeight
+  return habit.kind === 'sport' || /idman|zal\b|gym|sport|m[əe][sş]q|fitness|workout|qaç|run/i.test(habit.name || '')
+}
+
+export function weightEntries(weightLog = {}) {
+  return Object.entries(weightLog || {})
+    .map(([date, kg]) => ({ date, kg: Number(kg) }))
+    .filter((e) => /^\d{4}-\d{2}-\d{2}$/.test(e.date) && Number.isFinite(e.kg) && e.kg >= 20 && e.kg <= 400)
+    .sort((a, b) => (a.date < b.date ? -1 : 1))
+}
+
+const round1 = (n) => Math.round(n * 10) / 10
+const daysBetween = (a, b) => Math.round((Date.parse(`${b}T00:00:00Z`) - Date.parse(`${a}T00:00:00Z`)) / 86_400_000)
+
+// → null, or { latest, first, totalChange, change14, daysSinceLast, due, entries }
+//   change14: kg since the last weigh-in at least two weeks back (null = too new)
+//   due: a week or more without a weigh-in
+export function weightTrend(weightLog, today) {
+  const list = weightEntries(weightLog).filter((e) => e.date <= today)
+  if (!list.length) return null
+  const latest = list[list.length - 1]
+  const first = list[0]
+  const ref = [...list].reverse().find((e) => e.date <= addDaysISO(today, -14))
+  const daysSinceLast = daysBetween(latest.date, today)
+  return {
+    latest,
+    first,
+    totalChange: round1(latest.kg - first.kg),
+    change14: ref && ref !== latest ? round1(latest.kg - ref.kg) : null,
+    daysSinceLast,
+    due: daysSinceLast >= 7,
+    entries: list.slice(-12),
+  }
+}
+
+// ── the week in review ─────────────────────────────────────────────────────
+
+// Monday..Sunday starting at `weekStart`. Compared with the week before by
+// the Sunday report.
+export function weekSummary(state, weekStart) {
+  const end = addDaysISO(weekStart, 6)
+  const days = Array.from({ length: 7 }, (_, i) => addDaysISO(weekStart, i))
+  const inWeek = (iso) => iso >= weekStart && iso <= end
+  const bakuDay = (stamp) => (stamp ? bakuClock(new Date(stamp)).iso : '')
+
+  const habits = (state?.habits || [])
+    .map((h) => {
+      const schedule = normalizeSchedule(h.schedule)
+      const log = (state.habitLog || {})[h.id] || {}
+      const since = h.startDate || String(h.createdAt || '').slice(0, 10) || weekStart
+      let done = 0
+      let minutes = 0
+      for (const d of days) {
+        const e = habitEntry(log[d])
+        if (e) {
+          done++
+          minutes += Number(e.minutes) || 0
+        }
+      }
+      const active = days.filter((d) => d >= since)
+      let expected = 0
+      if (schedule.type === 'daily') expected = active.length
+      else if (schedule.type === 'weekdays') expected = active.filter((d) => schedule.days.includes(weekdayOf(d))).length
+      else expected = active.length ? schedule.times : 0
+      return { id: h.id, title: h.name, done, expected, minutes }
+    })
+    .filter((h) => h.expected > 0 || h.done > 0)
+  const habitExpected = habits.reduce((n, h) => n + h.expected, 0)
+  const habitDone = habits.reduce((n, h) => n + Math.min(h.done, h.expected), 0)
+
+  const learning = (state?.learningGoals || [])
+    .map((g) => {
+      const target = normalizeLearningTarget(g.target)
+      const spent = learningMinutes(state.journalEntries, g.id, weekStart, end)
+      const quizzes = (g.quizzes || []).filter((q) => q && inWeek(q.date))
+      return {
+        id: g.id,
+        title: g.title,
+        spent,
+        target: target ? (target.period === 'day' ? target.minutes * 7 : target.minutes) : null,
+        quizScore: quizzes.reduce((n, q) => n + (Number(q.score) || 0), 0),
+        quizTotal: quizzes.reduce((n, q) => n + (Number(q.total) || 0), 0),
+      }
+    })
+    .filter((g) => g.target || g.spent > 0 || g.quizTotal > 0)
+
+  const weights = weightEntries(state?.weightLog)
+  const before = [...weights].reverse().find((e) => e.date < weekStart)
+  const last = [...weights].reverse().find((e) => inWeek(e.date))
+  const weight = last ? { kg: last.kg, change: before ? round1(last.kg - before.kg) : null } : null
+
+  return {
+    weekStart,
+    weekEnd: end,
+    habits,
+    habitRate: habitExpected ? Math.round((100 * habitDone) / habitExpected) : null,
+    learning,
+    learningMinutes: learning.reduce((n, g) => n + g.spent, 0),
+    tasksCompleted: (state?.completedTasks || []).filter((c) => inWeek(bakuDay(c.completedAt))).length,
+    focusMinutes: Math.round(
+      (state?.pomodoroHistory || []).filter((p) => p && p.mode === 'focus' && inWeek(bakuDay(p.endedAt))).reduce((n, p) => n + (Number(p.minutes) || 0), 0),
+    ),
+    weight,
+  }
+}
+
 // ── today's agenda ─────────────────────────────────────────────────────────
+
+function compactWeight(trend) {
+  return trend ? { kg: trend.latest.kg, change14: trend.change14, totalChange: trend.totalChange, daysSinceLast: trend.daysSinceLast } : null
+}
 
 function taskDueDay(task) {
   return task.dueAt ? bakuClock(new Date(task.dueAt)) : null
@@ -280,7 +410,13 @@ export function buildAgenda(state, now = new Date()) {
       done: !!entry,
       // flexible habits only nag once skipping would break the weekly quota
       critical: due.urgent,
-      detail: { schedule: normalizeSchedule(habit.schedule), weekDone: due.weekDone, times: due.times, minutes: entry?.minutes || null },
+      detail: {
+        schedule: normalizeSchedule(habit.schedule),
+        weekDone: due.weekDone,
+        times: due.times,
+        minutes: entry?.minutes || null,
+        weight: tracksWeight(habit) ? compactWeight(weightTrend(state?.weightLog, today)) : null,
+      },
     })
   }
 

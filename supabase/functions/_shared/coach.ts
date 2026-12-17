@@ -82,6 +82,15 @@ export function describeItem(lang: Lang, item: Item) {
         : `target ${t.minutes} min/${t.period}, done ${item.detail.spent} min`,
     )
   }
+  const w = item.detail?.weight
+  if (w) {
+    const change = w.change14 != null ? w.change14 : null
+    parts.push(
+      lang === 'az'
+        ? `çəki ${w.kg} kq${change != null ? ` (2 həftədə ${change > 0 ? '+' : ''}${change} kq)` : ''}${w.daysSinceLast >= 7 ? `, ${w.daysSinceLast} gündür çəkilməyib` : ''}`
+        : `weight ${w.kg} kg${change != null ? ` (${change > 0 ? '+' : ''}${change} kg in 2 weeks)` : ''}${w.daysSinceLast >= 7 ? `, not weighed for ${w.daysSinceLast} days` : ''}`,
+    )
+  }
   if (item.profile) parts.push((lang === 'az' ? 'istifadəçi haqqında: ' : 'about the user: ') + String(item.profile).slice(0, 350))
   if (item.consequence) parts.push((lang === 'az' ? 'nəticəsi: ' : 'consequence: ') + item.consequence)
   return parts.join(' · ')
@@ -128,8 +137,8 @@ export function consequencePrompt(lang: Lang, title: string, kind: string, note 
 // ── written-in-advance fallbacks ───────────────────────────────────────────
 
 export const TITLES: Record<Lang, Record<string, string>> = {
-  az: { morning: '☀️ Bugünkü plan', due: '⏰ Vaxtdır', nudge: '⚠️ Hələ edilməyib', evening: '🌙 Günün hesabatı', test: '🔔 inji', pre: '🔔 Az qalıb' },
-  en: { morning: "☀️ Today's plan", due: '⏰ It is time', nudge: '⚠️ Still not done', evening: '🌙 Daily report', test: '🔔 inji', pre: '🔔 Coming up' },
+  az: { morning: '☀️ Bugünkü plan', due: '⏰ Vaxtdır', nudge: '⚠️ Hələ edilməyib', evening: '🌙 Günün hesabatı', weekly: '📊 Həftənin hesabatı', test: '🔔 inji', pre: '🔔 Az qalıb' },
+  en: { morning: "☀️ Today's plan", due: '⏰ It is time', nudge: '⚠️ Still not done', evening: '🌙 Daily report', weekly: '📊 Weekly report', test: '🔔 inji', pre: '🔔 Coming up' },
 }
 
 export function fallbackMorning(lang: Lang, items: Item[]) {
@@ -198,4 +207,142 @@ export function splitProfile(reply: string) {
   const m = reply.match(/^\s*PROFILE:\s*(.+)$/im)
   if (!m) return { text: reply.trim(), profile: null as string | null }
   return { text: reply.replace(m[0], '').trim(), profile: m[1].trim().slice(0, 600) }
+}
+
+
+// ── the daily mini-test on what was learned ─────────────────────────────────
+// The server checks answers against the expected answer the model states
+// (hidden ANSWER line) and counts the score itself (RESULT lines), because the
+// model alone is not reliable at grading.
+
+export function quizPrompt(lang: Lang, title: string, notes: { date: string; text: string }[]) {
+  const list = notes.map((n) => `- ${n.date}: ${String(n.text).slice(0, 400)}`).join('\n')
+  if (lang === 'az') {
+    return [
+      `İndi "${title}" üzrə MİNİ-TEST. İstifadəçinin özünün yazdığı "nə öyrəndim" qeydləri:`,
+      list,
+      'Format qaydaları (dəqiq əməl et):',
+      '- Cəmi 3 sual, HƏR MESAJDA BİR sual, yalnız bu qeydlərə əsaslanan. Birinci mesajda salamsız, dərhal 1-ci sualı ver.',
+      '- Dil öyrənirsə: tərcümə, felin forması, qısa cümlə. Proqramlaşdırmadırsa: kiçik kod sualı, nəticə nə olar, anlayış.',
+      '- Hər sualdan sonra AYRI sətirdə yaz: ANSWER: <qısa düzgün cavab> (istifadəçi bunu görmür).',
+      '- İstifadəçi cavab verəndə: AYRI sətirdə RESULT: RIGHT və ya RESULT: WRONG yaz, sonra bir qısa cümlə ("Düzdür." və ya düzgün cavab), sonra növbəti sual və onun ANSWER sətri.',
+      '- Mesaj ən çox 2 qısa cümlədir; arada tənqid və mühazirə yox.',
+    ].join('\n')
+  }
+  return [
+    `This is a MINI-TEST on "${title}". The user's own "what I learned" notes:`,
+    list,
+    'Format rules (follow exactly):',
+    '- 3 questions in total, ONE question PER MESSAGE, based only on these notes. In the first message ask question 1 straight away, no greeting.',
+    '- Language learning: translation, verb forms, a short sentence. Programming: a small code question, what it outputs, a concept.',
+    '- After each question write on a SEPARATE line: ANSWER: <the short correct answer> (the user does not see it).',
+    '- When the user answers: write RESULT: RIGHT or RESULT: WRONG on a SEPARATE line, then one short sentence ("Right." or the correct answer), then the next question and its ANSWER line.',
+    '- At most 2 short sentences per message; no criticism or lectures in between.',
+  ].join('\n')
+}
+
+// what the server tells the model about the answer it just got
+export function quizCheck(lang: Lang, expected: string | null, answer: string, exact: boolean, last: boolean, next: number, rightsSoFar: number) {
+  const az = lang === 'az'
+  const lines: string[] = []
+  if (next > 2) lines.push(az ? `Əvvəlki suallardan düz cavab: ${rightsSoFar}/${next - 2}.` : `Right answers to earlier questions: ${rightsSoFar}/${next - 2}.`)
+  if (expected) lines.push(az ? `Son sualının gözlənilən cavabı: "${expected}". İstifadəçinin cavabı: "${answer}".` : `Expected answer to your last question: "${expected}". The user answered: "${answer}".`)
+  if (exact) lines.push(az ? 'Bu cavab gözlənilənlə eynidir: RESULT: RIGHT yaz və "Düzdür." de.' : 'This answer matches the expected one: write RESULT: RIGHT and say "Right."')
+  if (!last)
+    lines.push(
+      az
+        ? `Cavabı qiymətləndirdikdən sonra MÜTLƏQ ${next}-ci sualı ver (cəmi 3) və onun ANSWER sətrini yaz. Testi hələ bitirmə.`
+        : `After grading, you MUST ask question ${next} of 3 and write its ANSWER line. Do not end the test yet.`,
+    )
+  if (last)
+    lines.push(
+      az
+        ? 'Bu, 3-cü və SON cavabdır: yeni sual vermə, ANSWER sətri yazma. RESULT sətrindən sonra 1-2 cümləlik yekun hökm yaz: zəifdirsə, öyrənməməyin nəticəsini sərt de (söyüş yox).'
+        : 'This is the 3rd and LAST answer: ask no new question and write no ANSWER line. After the RESULT line write a 1-2 sentence final verdict: if it was weak, state bluntly what not learning will cost (no insults).',
+    )
+  return lines.join('\n')
+}
+
+export function parseQuizReply(reply: string) {
+  const answer = reply.match(/^\s*ANSWER:\s*(.+)$/im)?.[1]?.trim() || null
+  const res = reply.match(/^\s*RESULT:\s*(RIGHT|WRONG)\b.*$/im)?.[1]?.toUpperCase() || null
+  const text = reply
+    .replace(/^\s*(ANSWER|RESULT|SCORE):.*$/gim, '')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim()
+  return { text, answer: answer ? answer.slice(0, 200) : null, result: res as 'RIGHT' | 'WRONG' | null }
+}
+
+// Does the answer match the expected one? (case, punctuation and spacing
+// ignored; "went / gone" style alternatives accepted)
+export function sameAnswer(expected: string | null, answer: string) {
+  if (!expected) return false
+  const norm = (x: string) => x.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim()
+  const given = norm(answer)
+  if (!given) return false
+  return expected
+    .split(/\s*(?:\/|;|\bor\b|\bvə ya\b|\byaxud\b)\s*/i)
+    .map(norm)
+    .filter(Boolean)
+    .some((alt) => given === alt || (alt.length >= 2 && given.length <= alt.length + 12 && ` ${given} `.includes(` ${alt} `)))
+}
+
+// The quiz is graded by a fair examiner: the coach's harsh persona made the
+// model call right answers wrong. Only the closing verdict is harsh.
+export function examinerPersona(lang: Lang) {
+  return lang === 'az'
+    ? 'Sən "inji" tətbiqində dəqiq və ədalətli imtahançısan. Həmişə Azərbaycan dilində (latın əlifbası) yaz, istifadəçi hansı dildə cavab versə də. Sadə mətn, markdown yox. Düzgün cavabı heç vaxt səhv adlandırma.'
+    : 'You are a precise, fair examiner in the "inji" app. Always write in English. Plain text, no markdown. Never call a right answer wrong.'
+}
+
+// split a quiz reply into what the user sees and the score line, if any
+export function splitScore(reply: string) {
+  const m = reply.match(/^\s*SCORE:\s*(\d+)\s*\/\s*(\d+)\s*$/im)
+  if (!m) return { text: reply.trim(), score: null as null | { score: number; total: number } }
+  const total = Math.max(1, Math.min(10, Number(m[2])))
+  return { text: reply.replace(m[0], '').trim(), score: { score: Math.min(total, Number(m[1])), total } }
+}
+
+// ── the Sunday report ───────────────────────────────────────────────────────
+
+type Week = {
+  habits: { title: string; done: number; expected: number; minutes: number }[]
+  habitRate: number | null
+  learning: { title: string; spent: number; target: number | null; quizScore: number; quizTotal: number }[]
+  learningMinutes: number
+  tasksCompleted: number
+  focusMinutes: number
+  weight: { kg: number; change: number | null } | null
+}
+
+export function weekLines(lang: Lang, w: Week) {
+  const az = lang === 'az'
+  const lines: string[] = []
+  if (w.habitRate != null) lines.push(az ? `Vərdişlər: ${w.habitRate}%` : `Habits: ${w.habitRate}%`)
+  for (const h of w.habits) lines.push(`· ${h.title}: ${h.done}/${h.expected}${h.minutes ? (az ? `, ${h.minutes} dəq` : `, ${h.minutes} min`) : ''}`)
+  for (const g of w.learning) {
+    const quiz = g.quizTotal ? (az ? `, test ${g.quizScore}/${g.quizTotal}` : `, quiz ${g.quizScore}/${g.quizTotal}`) : ''
+    lines.push(`· ${g.title}: ${g.spent}${g.target ? `/${g.target}` : ''} ${az ? 'dəq' : 'min'}${quiz}`)
+  }
+  lines.push(az ? `Bitirilən tapşırıq: ${w.tasksCompleted} · Fokus: ${w.focusMinutes} dəq` : `Tasks finished: ${w.tasksCompleted} · Focus: ${w.focusMinutes} min`)
+  if (w.weight) {
+    const c = w.weight.change
+    lines.push(az ? `Çəki: ${w.weight.kg} kq${c != null ? ` (${c > 0 ? '+' : ''}${c} kq)` : ''}` : `Weight: ${w.weight.kg} kg${c != null ? ` (${c > 0 ? '+' : ''}${c} kg)` : ''}`)
+  }
+  return lines
+}
+
+export function weeklyPrompt(lang: Lang, cur: Week, prev: Week, profiles: string[]) {
+  const az = lang === 'az'
+  const about = profiles.length ? `\n${az ? 'İstifadəçi haqqında' : 'About the user'}: ${profiles.join(' | ').slice(0, 700)}` : ''
+  return az
+    ? `Həftənin hesabatı.\nBU HƏFTƏ:\n${weekLines(lang, cur).join('\n')}\nKEÇƏN HƏFTƏ:\n${weekLines(lang, prev).join('\n')}${about}\n\nƏn çox 2 cümləlik həftə hökmü yaz: keçən həftə ilə müqayisə et (yaxşılaşıb, pisləşib), ən zəif yeri adı ilə çək və belə davam etsə nə olacağını de.`
+    : `Weekly report.\nTHIS WEEK:\n${weekLines(lang, cur).join('\n')}\nLAST WEEK:\n${weekLines(lang, prev).join('\n')}${about}\n\nWrite a week verdict of at most 2 sentences: compare with last week (better or worse), name the weakest spot and say what happens if this continues.`
+}
+
+export function fallbackWeekly(lang: Lang, cur: Week, prev: Week) {
+  const a = cur.habitRate ?? 0
+  const b = prev.habitRate ?? 0
+  if (lang === 'az') return `Vərdişlər bu həftə ${a}% (keçən həftə ${b}%). Öyrənmə: ${cur.learningMinutes} dəq.`
+  return `Habits this week ${a}% (last week ${b}%). Learning: ${cur.learningMinutes} min.`
 }

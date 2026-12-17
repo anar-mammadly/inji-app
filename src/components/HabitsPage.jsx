@@ -25,6 +25,9 @@ export default function HabitsPage({
   onUpdateHabit,
   onLogHabit,
   onUnlogHabit,
+  weightLog,
+  onLogWeight,
+  onRemoveWeight,
   signedIn,
 }) {
   const { t } = useTranslation()
@@ -223,6 +226,9 @@ export default function HabitsPage({
               onUpdate={(patch) => onUpdateHabit(habit.id, patch)}
               onLog={(dateISO, entry) => onLogHabit(habit.id, dateISO, entry)}
               onUnlog={(dateISO) => onUnlogHabit(habit.id, dateISO)}
+              weightLog={weightLog}
+              onLogWeight={onLogWeight}
+              onRemoveWeight={onRemoveWeight}
               signedIn={signedIn}
               profile={profiles[`habit:${habit.id}`] || null}
               onProfileChange={(summary) => setProfile(`habit:${habit.id}`, summary)}
