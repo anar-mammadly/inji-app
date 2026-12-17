@@ -38,8 +38,10 @@ export async function sendPushReport(admin: SupabaseClient, userId: string, payl
         const req = webpush.generateRequestDetails(
           { endpoint: sub.endpoint, keys: { p256dh: sub.p256dh, auth: sub.auth } },
           JSON.stringify(payload),
-          // Apple requires urgency/TTL to be sensible; "high" wakes the phone
-          { TTL: 6 * 3600, urgency: 'high', topic: payload.tag ? payload.tag.replace(/[^A-Za-z0-9_-]/g, '').slice(0, 32) : undefined },
+          // "high" wakes the phone. No Topic header: Apple answers
+          // BadWebPushTopic to ours, and the service worker already replaces
+          // notifications by their tag.
+          { TTL: 6 * 3600, urgency: 'high' },
         )
         const res = await fetch(req.endpoint, { method: req.method, headers: req.headers, body: req.body })
         if (res.status === 404 || res.status === 410) {

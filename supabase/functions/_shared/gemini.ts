@@ -1,10 +1,13 @@
 // Google Gemini (free tier) through its REST API. The key stays server-side.
 export type Turn = { role: 'user' | 'model'; text: string }
 
-function models(fast: boolean) {
-  const main = Deno.env.get('GEMINI_MODEL') || 'gemini-flash-latest'
+// The lite model answers in ~1 s and writes good Azerbaijani; the bigger one
+// "thinks" for 10-20 s and its free daily quota runs out fast, so it is only
+// the last resort. (`fast` is kept for callers; every call is fast now.)
+function models(_fast: boolean) {
   const quick = Deno.env.get('GEMINI_FAST_MODEL') || 'gemini-3.5-flash-lite'
-  return fast ? [quick, 'gemini-flash-lite-latest', main] : [main, quick]
+  const main = Deno.env.get('GEMINI_MODEL') || 'gemini-flash-latest'
+  return [quick, 'gemini-flash-lite-latest', main]
 }
 
 // → the reply text, or null if every model failed (callers then fall back
@@ -13,7 +16,7 @@ export async function generate({
   system,
   turns,
   fast = false,
-  timeoutMs = 25_000,
+  timeoutMs = 12_000, // per model; a stuck model should not hold the chat
   temperature = 0.9,
 }: {
   system: string
